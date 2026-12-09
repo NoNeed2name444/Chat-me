@@ -99,6 +99,9 @@ class BoardSpreadTest {
 
     /** The stacked ideas on a fresh store, Sorta shown at [scale] and taken to Map mode's board. */
     private fun showBoard(scale: Float, ideas: List<Note> = IdeasFixture.stacked, folders: List<NoteFolder> = IdeasFixture.stackedFolders) {
+        // the renders' clock, a day after the ideas were made, as IdeasFixture.store fixes it: on the
+        // device's clock the fixture ideas frost as the real days pass, and TalkBack then adds the frost
+        IdeaClock.fixed = IdeasFixture.NOW
         dir = File(compose.activity.cacheDir, "board-" + UUID.randomUUID()).also { it.mkdirs() }
         IdeaStore(dir).replaceIdeas(ideas, folders)
         IdeasSettings(compose.activity).setLook(MapLook.TWO_D)
