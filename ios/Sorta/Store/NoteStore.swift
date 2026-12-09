@@ -143,6 +143,16 @@ final class NoteStore: ObservableObject {
     /// What reading the file at launch found wrong, if anything: the file
     /// was put aside (RecoveryFiles) and the Sort screen says so once.
     @Published private(set) var readProblem: ReadProblem?
+    /// Set while a file that could not be read has no copy aside (the copy
+    /// failed, as on a full disk): nothing is written over it, and each
+    /// save tries the copy again. The Sort screen says new changes won't
+    /// save for now instead of "new ideas still save".
+    @Published private(set) var savesHeld = false
+    /// How many saves have failed to land, counted on the main actor: the
+    /// Sort screen says "That change didn't save" at each, as Android does.
+    @Published private(set) var saveFailures = 0
+    /// The name the held file's copy goes aside under, while savesHeld.
+    private var heldAside: String?
     /// allEdges, kept until a note changes: the board draws them every frame.
     private var edgeCache: [(UUID, UUID)]?
 
@@ -177,16 +187,33 @@ final class NoteStore: ObservableObject {
     }
 
     init(fileURL: URL? = nil) {
-        if let fileURL {
-            self.fileURL = fileURL
-        } else {
-            let manager = FileManager.default
-            let dir = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            // Application Support is not there until something makes it
-            try? manager.createDirectory(at: dir, withIntermediateDirectories: true)
-            self.fileURL = dir.appendingPathComponent("vignette-notes.json")
-        }
+        self.fileURL = fileURL ?? Self.defaultURL()
         load()
+    }
+
+    /// The file in Application Support.
+    private static func defaultURL() -> URL {
+        let manager = FileManager.default
+        let dir = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // Application Support is not there until something makes it
+        try? manager.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("vignette-notes.json")
+    }
+
+    /// The stores opened so far, by file.
+    private static var opened: [String: NoteStore] = [:]
+
+    /// The one store on a file for the whole app. Every window on iPad
+    /// (UIApplicationSupportsMultipleScenes) shows the same ideas, so none
+    /// writes its older list over another's change; each window making its
+    /// own store lost the ideas added in the other.
+    static func shared(fileURL: URL? = nil) -> NoteStore {
+        let url = fileURL ?? defaultURL()
+        let key = url.standardizedFileURL.resolvingSymlinksInPath().path
+        if let store = opened[key] { return store }
+        let store = NoteStore(fileURL: url)
+        opened[key] = store
+        return store
     }
 
     func load() {
@@ -195,7 +222,7 @@ final class NoteStore: ObservableObject {
             // the next save would otherwise write an empty list over notes this
             // version could not read; put the file aside first so they can be
             // recovered
-            RecoveryFiles.putAside(fileURL, as: "notes-unreadable")
+            keepAside(as: "notes-unreadable")
             readProblem = .unreadable
             return
         }
@@ -204,18 +231,44 @@ final class NoteStore: ObservableObject {
         let read = RecoveryFiles.list(snapshot.notes)
         let shelves = RecoveryFiles.list(snapshot.folders)
         if read.skipped + shelves.skipped > 0 {
-            RecoveryFiles.putAside(fileURL, as: "notes-partly-unreadable")
+            keepAside(as: "notes-partly-unreadable")
             readProblem = .partlyUnreadable
         }
         notes = read.values
         folders = shelves.values
     }
 
+    /// A copy of the file aside before anything writes over it; while none
+    /// can be made, saves are held.
+    private func keepAside(as name: String) {
+        if RecoveryFiles.keepAside(fileURL, as: name) != nil {
+            heldAside = nil
+            savesHeld = false
+        } else {
+            heldAside = name
+            savesHeld = true
+        }
+    }
+
     private func save() {
+        if let name = heldAside {
+            // try the copy again: a disk that was full may have room now
+            keepAside(as: name)
+            if savesHeld { return }
+        }
         let snapshot = Snapshot(notes: notes, folders: folders)
-        guard let data = try? JSONEncoder.sorta.encode(snapshot) else { return }
+        guard let data = try? JSONEncoder.sorta.encode(snapshot) else {
+            saveFailures += 1
+            return
+        }
         let url = fileURL
-        writer.async { try? data.write(to: url, options: .atomic) }
+        writer.async { [weak self] in
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                Task { @MainActor in self?.saveFailures += 1 }
+            }
+        }
     }
 
     /// Waits until every save made so far has been written. For the tests.
@@ -296,10 +349,11 @@ final class NoteStore: ObservableObject {
     /// notes came in.
     @discardableResult
     func restore(notes incoming: [Note], folders incomingFolders: [NoteFolder]) -> Int {
-        let haveFolders = Set(folders.map(\.id))
-        let newFolders = incomingFolders.filter { !haveFolders.contains($0.id) }
-        let haveNotes = Set(notes.map(\.id))
-        let newNotes = incoming.filter { !haveNotes.contains($0.id) }
+        // an id listed twice in the backup is added once, the first time
+        var haveFolders = Set(folders.map(\.id))
+        let newFolders = incomingFolders.filter { haveFolders.insert($0.id).inserted }
+        var haveNotes = Set(notes.map(\.id))
+        let newNotes = incoming.filter { haveNotes.insert($0.id).inserted }
         guard !newFolders.isEmpty || !newNotes.isEmpty else { return 0 }
         folders += newFolders
         notes += newNotes
@@ -415,6 +469,40 @@ final class NoteStore: ObservableObject {
         (note(a)?.links.contains(b) ?? false) || (note(b)?.links.contains(a) ?? false)
     }
 
+    /// Whether a line joins the two, by hand or by a `[[Title]]` in either
+    /// one's text: what allEdges draws.
+    func isConnected(_ a: UUID, _ b: UUID) -> Bool {
+        guard a != b else { return false }
+        if isLinked(a, b) { return true }
+        let index = titleIndex()
+        let ab: Bool = note(a).map { resolve(wikiLinksIn: $0.body, index: index).contains(b) } ?? false
+        let ba: Bool = note(b).map { resolve(wikiLinksIn: $0.body, index: index).contains(a) } ?? false
+        return ab || ba
+    }
+
+    /// Parts the two however they were joined: the hand-made link goes, and
+    /// each `[[Title]]` in either one's text that names the other is written
+    /// plainly, its words kept.
+    func disconnect(_ a: UUID, _ b: UUID) {
+        let index = titleIndex()
+        var changed = false
+        for i in notes.indices {
+            let id = notes[i].id
+            guard id == a || id == b else { continue }
+            let other: UUID = id == a ? b : a
+            if notes[i].links.contains(other) {
+                notes[i].links.removeAll { $0 == other }; changed = true
+            }
+            let body: String = NoteStore.unwrapWiki(in: notes[i].body) { index[$0.lowercased()] == other }
+            if body != notes[i].body {
+                notes[i].body = body
+                notes[i].updatedAt = Date()
+                changed = true
+            }
+        }
+        if changed { save() }
+    }
+
     /// Every note's id by its title, lowercased: what `[[Title]]` is looked up
     /// in. Where two notes share a title the older one wins, so a link does
     /// not jump to a note made later.
@@ -488,6 +576,24 @@ final class NoteStore: ObservableObject {
             if !title.isEmpty { titles.append(title) }
         }
         return titles
+    }
+
+    /// The text with each `[[Title]]` whose title `drop` picks written
+    /// plainly: `[[B]]` as B and `[[B|shown]]` as shown. Read as wikiTitles
+    /// reads, so it drops exactly the links that names.
+    nonisolated static func unwrapWiki(in text: String, drop: (String) -> Bool) -> String {
+        let pieces = text.components(separatedBy: "[[")
+        var out: String = pieces.first ?? ""
+        for piece in pieces.dropFirst() {
+            guard let close = piece.range(of: "]]") else { out += "[[" + piece; continue }
+            let inner = piece[piece.startIndex..<close.lowerBound]
+            let parts = inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            let title: String = (parts.first.map(String.init) ?? "").trimmingCharacters(in: .whitespaces)
+            guard !inner.contains("\n"), !title.isEmpty, drop(title) else { out += "[[" + piece; continue }
+            let said: String = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespaces) : ""
+            out += (said.isEmpty ? title : said) + piece[close.upperBound...]
+        }
+        return out
     }
 
     // MARK: folders

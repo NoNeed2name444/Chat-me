@@ -3,6 +3,7 @@ package com.cramdown.sorta
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,31 +42,46 @@ class MainActivity : ComponentActivity() {
             setContent { SortaTheme(dark = isSystemInDarkTheme()) { MapPreview(preview, cells, tour) } }
             return
         }
-        // the store, opened at launch: ideas.json in the files directory, or the tests' own
-        val store = IdeaStore(testPath(this, STORE_DIR) ?: filesDir)
-        val testImport = testPath(this, IMPORT_FILE)
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        // the store: ideas.json in the files directory, or the tests' own (heeded only in a debuggable
+        // build). One store for every window of the process (IdeaStore.shared), so a second window,
+        // one a share from another app opens, never writes an older list over another's change.
+        val store = IdeaStore.shared((if (debuggable) testPath(this, STORE_DIR) else null) ?: filesDir)
+        val testImport = if (debuggable) testPath(this, IMPORT_FILE) else null
         // the tests' Undo notices kept up till acted on (S05h2 repair 3); a release build ignores the extra
-        val undoStays = IdeasBanner.undoStays(intent?.getBooleanExtra(UNDO_STAYS, false) == true,
-            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        val undoStays = IdeasBanner.undoStays(intent?.getBooleanExtra(UNDO_STAYS, false) == true, debuggable)
         // the tests' fixed clock for the frost and the tide (S06a); heeded only in a debuggable build
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        if (debuggable) {
             intent?.getLongExtra(NOW, -1L)?.takeIf { it >= 0L }?.let { IdeaClock.fixed = it }
         }
-        // a share is taken once: a turn or a fold rebuilds the activity with the same intent
-        if (savedInstanceState == null) shared.value = shareOf(intent)
+        // a share is taken once: a turn or a fold rebuilds the activity with the same intent, and
+        // the share still waiting in the sheet comes back from the saved state (onSaveInstanceState)
+        shared.value = if (savedInstanceState == null) shareOf(intent) else waitingShare(savedInstanceState)
         setContent { SortaRoot(store, testImport, undoStays, shared) }
     }
 
+    /** A share or a sorta:// link while this window is on top (launchMode singleTop). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         shareOf(intent)?.let { shared.value = it }
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shared.value?.let { outState.putString(SAVED_SHARE_TEXT, it.text); outState.putString(SAVED_SHARE_MARK, it.mark) }
+    }
+
+    private fun waitingShare(state: Bundle): ShareIntake? =
+        state.getString(SAVED_SHARE_TEXT)?.let { ShareIntake(it, state.getString(SAVED_SHARE_MARK)) }
 
     /**
      * S06b: the text of a SEND of text/plain, with where it came from: the link's host, else the
      * sending app's name when the system says which app it was (SharedFrom). Nothing else is read.
      */
     private fun shareOf(intent: Intent?): ShareIntake? {
+        // Sorta's own link, as iOS's ShareIntake(url:): sorta://share?text=...&from=...
+        if (intent?.action == Intent.ACTION_VIEW) return intent.data?.let(::shareLink)
         if (intent?.action != Intent.ACTION_SEND || intent.type?.startsWith("text/") != true) return null
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: return null
         val app = runCatching {
@@ -101,6 +117,16 @@ class MainActivity : ComponentActivity() {
         const val UNDO_STAYS = "sortaUndoStays"
         /** The tests' launch extra (S06a): the time the frost and the tide read, in ms since 1970, as iOS's -SortaNow. */
         const val NOW = "sortaNow"
+        /** The share waiting in the sheet, kept across a turn, a fold or the process ending. */
+        private const val SAVED_SHARE_TEXT = "sortaShareText"
+        private const val SAVED_SHARE_MARK = "sortaShareMark"
+
+        /** A sorta://share link's words and where they came from (its "from"), as iOS reads it; null for any other link. */
+        internal fun shareLink(uri: Uri): ShareIntake? {
+            if (uri.scheme != "sorta" || uri.host != "share") return null
+            val text = runCatching { uri.getQueryParameter("text") }.getOrNull() ?: return null
+            return ShareIntake.of(text, runCatching { uri.getQueryParameter("from") }.getOrNull())
+        }
 
         /** The extra [name] as a path, only if it lies inside the app's cache directory. */
         fun testPath(activity: ComponentActivity, name: String): File? {
@@ -122,7 +148,7 @@ fun SortaRoot(store: IdeaStore, testImport: File? = null, undoStays: Boolean = f
               shared: MutableState<ShareIntake?>? = null) {
     SortaTheme(dark = isSystemInDarkTheme()) {
         WindowShapeHost {
-            val model = remember(store) { IdeasModel.open(store) }
+            val model = remember(store) { IdeasModel.shared(store) }
             IdeasView(model, testImport, undoStays = undoStays)
             // S06b: a share's sheet over the Sort screen; Save adds the words kept to To sort
             shared?.value?.let { intake ->

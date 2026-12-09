@@ -17,7 +17,8 @@ import kotlin.math.sqrt
 // Android's map knows its bodies as places on screen (ScreenNode), so its glows and the points
 // across a pill are directions through screen points from the camera (LabelEstimate.toward):
 // the same angles iOS works out from places in the scene. A dying body's flash (iOS's
-// GraphShine.deathFlash) is not ported: Android's map has no dying bodies.
+// GraphShine.deathFlash) is not ported: Android's dying bodies (MapDeath) shrink and fade but
+// draw no flash yet, so there is none to read a name against.
 
 /** A colour, sRGB, each channel 0..1 (GraphRGB). */
 data class LabelRgb(val r: Double, val g: Double, val b: Double) {

@@ -115,41 +115,107 @@ class IdeaStoreTest {
         assertEquals(listOf(id(1), id(3)), IdeaStore(folder.root).notes.map { it.id })
     }
 
-    // :58-65 and :93-100
-    @Test fun anUnreadableFileIsKeptAndNeverWrittenOver() {
+    // :58-65 and :93-100, as iOS's NoteStore.load: the file is copied aside before anything writes
+    // over it, and new ideas still save (a store that refused every save lost them all at the end)
+    @Test fun anUnreadableFileIsCopiedAsideAndNewIdeasStillSave() {
         file.writeText("{ truncated")
-        val store = IdeaStore(folder.root)
-        assertTrue(store.loadFailed)
+        val store = IdeaStore(folder.root) { 1_000_000L }
+        assertTrue(store.unread)
+        assertFalse("a copy is there, so saving goes on", store.loadFailed)
         assertTrue(store.notes.isEmpty())
+        val aside = File(folder.root, "ideas-unreadable-1000.json")
+        assertEquals("the copy, byte for byte", "{ truncated", aside.readText())
+        store.replaceIdeas(listOf(Note(id = id(1), title = "Start again", createdAt = 1L)), emptyList())
+        assertEquals(listOf(id(1)), IdeaStore(folder.root).notes.map { it.id })
+        assertEquals("{ truncated", aside.readText())
+        assertFalse("the file reads now", IdeaStore(folder.root).unread)
+    }
+
+    @Test fun aCopyIsMadeOncePerFileNotOncePerSize() {
+        file.writeText("{ truncated")
+        IdeaStore(folder.root) { 1_000_000L }
+        IdeaStore(folder.root) { 2_000_000L }
+        assertEquals("the same file again: no second copy", listOf("ideas-unreadable-1000.json"),
+            RecoveryCopies.copies(folder.root, IdeaStore.UNREADABLE_COPY).map { it.name })
+        // another unreadable file of the very same size is copied too
+        file.writeText("{ truncatee")
+        IdeaStore(folder.root) { 3_000_000L }
+        assertEquals(listOf("ideas-unreadable-3000.json", "ideas-unreadable-1000.json"),
+            RecoveryCopies.copies(folder.root, IdeaStore.UNREADABLE_COPY).map { it.name })
+        assertEquals("{ truncatee", File(folder.root, "ideas-unreadable-3000.json").readText())
+        assertEquals("{ truncated", File(folder.root, "ideas-unreadable-1000.json").readText())
+    }
+
+    @Test fun withNoCopyTheFileIsNeverWrittenOver() {
+        file.writeText("{ truncated")
+        // where the copy would go, a folder: the copy can't be made, as on a full disk
+        val blocker = File(folder.root, "ideas-unreadable-1000.json").also { it.mkdir() }
+        val store = IdeaStore(folder.root) { 1_000_000L }
+        assertTrue(store.unread)
+        assertTrue(store.loadFailed)
         val refused = assertThrows(SaveFailed::class.java) { store.replaceIdeas(listOf(Note(title = "Start again")), emptyList()) }
         assertEquals(SaveFailure.FILE_UNREAD, refused.failure)
         assertTrue("memory as on disk", store.notes.isEmpty())
         assertEquals("{ truncated", file.readText())
         assertEquals(SaveFailure.FILE_UNREAD, assertThrows(SaveFailed::class.java) { store.save() }.failure)
-        assertEquals(listOf(IdeaStore.FILE_NAME), folder.root.list()!!.toList())
+        assertEquals("nothing written beside it", setOf(IdeaStore.FILE_NAME, "ideas-unreadable-1000.json"), folder.root.list()!!.toSet())
 
-        // once the file reads, the store saves again
+        // once a copy can be made, the next save makes it and lands
+        blocker.delete()
+        store.replaceIdeas(listOf(Note(id = id(2), title = "Start again", createdAt = 2L)), emptyList())
+        assertFalse(store.loadFailed)
+        assertEquals("{ truncated", File(folder.root, "ideas-unreadable-1000.json").readText())
+        assertEquals(listOf(id(2)), IdeaStore(folder.root).notes.map { it.id })
+    }
+
+    // :93-100: with the copy still blocked, once the file reads, the store saves again
+    @Test fun onceTheFileReadsTheStoreSavesAgain() {
+        file.writeText("{ truncated")
+        File(folder.root, "ideas-unreadable-1000.json").mkdir()
+        val store = IdeaStore(folder.root) { 1_000_000L }
+        assertTrue(store.loadFailed)
         file.writeText("""{"notes":[{"id":"${id(1)}","title":"Paint the shed green"}]}""")
         store.load()
+        assertFalse(store.unread)
         assertFalse(store.loadFailed)
         store.replaceIdeas(store.notes + Note(id = id(2), title = "Start again"), emptyList())
         assertEquals(listOf(id(1), id(2)), IdeaStore(folder.root).notes.map { it.id })
     }
 
     @Test fun ideasThatArentAListAreUnreadable() {
-        for (text in listOf("""{"notes":{"id":"x"}}""", """{"notes":[],"noteFolders":"Garden"}""", """{"notes":null}""", "[1,2]")) {
-            file.writeText(text)
-            val store = IdeaStore(folder.root)
-            assertTrue(text, store.loadFailed)
-            assertThrows(text, SaveFailed::class.java) { store.replaceIdeas(listOf(Note(title = "Start again")), emptyList()) }
-            assertEquals(text, text, file.readText())
+        for ((n, text) in listOf("""{"notes":{"id":"x"}}""", """{"notes":[],"noteFolders":"Garden"}""", """{"notes":null}""", "[1,2]").withIndex()) {
+            val dir = folder.newFolder("case$n")
+            val unreadable = File(dir, IdeaStore.FILE_NAME).also { it.writeText(text) }
+            val store = IdeaStore(dir) { 1_000_000L }
+            assertTrue(text, store.unread)
+            assertTrue(text, store.notes.isEmpty())
+            assertEquals(text, text, File(dir, "ideas-unreadable-1000.json").readText())
+            store.replaceIdeas(listOf(Note(id = id(1), title = "Start again", createdAt = 1L)), emptyList())
+            assertEquals(text, listOf(id(1)), IdeaStore(dir).notes.map { it.id })
+            assertTrue(text, unreadable.exists())
         }
         // missing ones are none, and an entry that isn't an object is skipped
         file.writeText("""{"notes":["a",3,null,{"id":"${id(1)}","title":"Paint the shed green"}]}""")
         val store = IdeaStore(folder.root)
+        assertFalse(store.unread)
         assertFalse(store.loadFailed)
         assertEquals(listOf(id(1)), store.notes.map { it.id })
         assertTrue(store.folders.isEmpty())
+    }
+
+    // one store per directory for the whole process (every window shares it), opened again from
+    // the file only when something else wrote the file
+    @Test fun everyWindowSharesOneStore() {
+        val a = IdeaStore.shared(folder.root)
+        val b = IdeaStore.shared(File(folder.root, "."))
+        assertTrue("the same store", a === b)
+        a.replaceIdeas(listOf(Note(id = id(1), title = "Shared from a window", createdAt = 1L)), emptyList())
+        assertTrue("its own save is no reason to reopen", a === IdeaStore.shared(folder.root))
+        IdeaStore(folder.root).replaceIdeas(listOf(Note(id = id(2), title = "Written by another", createdAt = 2L)), emptyList())
+        val c = IdeaStore.shared(folder.root)
+        assertFalse("written by something else: opened again", a === c)
+        assertEquals(listOf(id(2)), c.notes.map { it.id })
+        assertFalse("another directory, another store", c === IdeaStore.shared(folder.newFolder("other")))
     }
 
     // :79-92

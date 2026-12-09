@@ -137,7 +137,7 @@ const val EDITOR_LINK_TAG = "editor-link"
     fun save() {
         val now = model.book.note(id) ?: return
         // the field's state as it is now: a save from the page's going (onDispose) runs long after this composition
-        model.book.update(now.copy(title = title, body = bodyField.text))
+        model.book.update(now.copy(title = NoteEditing.storedTitle(title), body = bodyField.text))
     }
     // half a second after the last key, and whenever the page goes
     LaunchedEffect(title, body) { delay(500); save() }
@@ -152,6 +152,8 @@ const val EDITOR_LINK_TAG = "editor-link"
     val saveLatest by rememberUpdatedState { save() }
     DisposableEffect(id) { onDispose { saveLatest(); model.book.setStopped(id, IdeaStops.stoppedAt(leftAt.text, leftAt.selection.end)) } }
     fun leave(then: () -> Unit) { save(); then() }
+    /** A hand-made link removed, with Undo in the banner over the bar, as a link from the echoes has. */
+    fun unlink(other: String) { if (shapes != null) shapes.unlink(id, other) else model.book.unlink(id, other) }
     fun openTitle(name: String) {
         save()
         val found = model.book.resolve("[[$name]]").firstOrNull()
@@ -217,9 +219,12 @@ const val EDITOR_LINK_TAG = "editor-link"
             val byHand = book.note(id)?.links?.toSet() ?: emptySet()
             val hand = stringResource(R.string.editor_how_hand)
             val outText = stringResource(R.string.editor_how_text_out)
+            // each row keyed by its idea, so a row's swipe state stays with that idea when another is unlinked
             outgoing.forEach { other ->
-                book.note(other)?.let {
-                    LinkRow(it, if (other in byHand) hand else outText, unlink = if (other in byHand) ({ book.unlink(id, other) }) else null) { save(); go(other) }
+                key("out-$other") {
+                    book.note(other)?.let {
+                        LinkRow(it, if (other in byHand) hand else outText, unlink = if (other in byHand) ({ unlink(other) }) else null) { save(); go(other) }
+                    }
                 }
             }
             missing.forEach { name ->
@@ -238,9 +243,11 @@ const val EDITOR_LINK_TAG = "editor-link"
                 EditorSection(stringResource(R.string.editor_linked_here))
                 val inText = stringResource(R.string.editor_how_text_in)
                 incoming.forEach { other ->
-                    book.note(other)?.let { from ->
-                        val manual = id in from.links
-                        LinkRow(from, if (manual) hand else inText, unlink = if (manual) ({ book.unlink(id, other) }) else null) { save(); go(other) }
+                    key("in-$other") {
+                        book.note(other)?.let { from ->
+                            val manual = id in from.links
+                            LinkRow(from, if (manual) hand else inText, unlink = if (manual) ({ unlink(other) }) else null) { save(); go(other) }
+                        }
                     }
                 }
             }
@@ -405,16 +412,21 @@ private fun inline(line: String, link: Color, openTitle: (String) -> Unit): Anno
     }
 }
 
-/** Link to an idea (NoteLinkPicker): every other idea, found by title; a tick joins or parts. [version] as FolderChooser's. */
+/**
+ * Link to an idea (NoteLinkPicker): every other idea, found by title; a tick joins or parts. [version] as FolderChooser's.
+ * [overMap] keeps the bar's icons light over a 3D look (the map's Link to…).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun LinkPicker(book: IdeaBook, version: Int, id: String, onDone: () -> Unit) {
+@Composable internal fun LinkPicker(book: IdeaBook, version: Int, id: String, overMap: Boolean = false, onDone: () -> Unit) {
     var query by remember { mutableStateOf("") }
     // read again whenever the book changes: the book is changed in place, so [version] is what moves
     val others = remember(book, version, id) { book.notes.filter { it.id != id }.sortedByDescending { it.updatedAt } }
     val linkedIds = remember(book, version, id) { others.filter { book.isLinked(id, it.id) }.map { it.id }.toSet() }
-    val shown = if (query.isBlank()) others else others.filter { it.title.contains(query.trim(), ignoreCase = true) }
+    // every word, anywhere in the title, details or tags (IdeaBook.search, as iOS's picker)
+    val shown = remember(book, version, id, query) { book.searchOthers(query, id) }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = wardColor(WardToken.background)) {
+        if (overMap) LightIconsOverTheMap()
         Column(Modifier.fillMaxWidth().semantics { testTag = LINK_PICKER_TAG }) {
             // each tick joins or parts at once, so the sheet has Done and no Cancel, as the reference's
             ReaderNavBar(stringResource(R.string.picker_title), trailing = { ReaderDoneButton(onClick = onDone) })

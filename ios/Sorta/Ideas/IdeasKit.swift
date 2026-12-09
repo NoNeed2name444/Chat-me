@@ -320,6 +320,9 @@ struct IdeasNotice: Identifiable {
         case letGo(NoteStore.Removal, idea: UUID, at: Int)
         /// Two ideas were linked by hand (S06c: an idea like the open one).
         case linked(UUID, UUID)
+        /// A hand-made link was removed in the editor: Undo puts it back on
+        /// the idea that held it (the first), to the other.
+        case unlinked(UUID, UUID)
         /// An idea was split, two joined, or one made from two (S06c).
         case reshaped(NoteStore.Reshape)
     }

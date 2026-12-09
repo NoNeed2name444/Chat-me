@@ -224,16 +224,26 @@ final class GraphPerfMapView: UIView, UIGestureRecognizerDelegate {
 
     // MARK: - The map
 
+    /// Whether this device has the renderer at all (Metal).
+    var canDraw: Bool { renderer != nil }
+
     /// Shows a newly built map. A first map, or one of a very different
     /// size (the demo switched on or off), is framed whole; an edit to the
-    /// same map keeps the camera where it is.
-    func show(_ scene: GraphPerfScene) {
-        guard let renderer else { return }
+    /// same map keeps the camera where it is. Returns whether it is shown:
+    /// when its buffers cannot be made, the map says why (fail) and the
+    /// renderer keeps the map it had.
+    @discardableResult
+    func show(_ scene: GraphPerfScene) -> Bool {
+        guard let renderer else { return false }
         let camera: GraphPerfCamera? = showsMillion ? million?.camera : nil
         switchTo(million: false)
         if let camera { renderer.camera = camera }
-        renderer.load(scene)
+        if let why = renderer.load(scene) {
+            fail(why)
+            return false
+        }
         reframe(bodies: scene.bodyCount)
+        return true
     }
 
     /// Shows a million map (GraphPerfMillionRenderer, made the first time).

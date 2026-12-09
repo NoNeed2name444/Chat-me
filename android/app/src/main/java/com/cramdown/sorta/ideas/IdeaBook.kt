@@ -97,6 +97,9 @@ class IdeaBook(
         }
     }
 
+    /** [search] without the note [except]: what the link picker and the Join and Collide picker list. */
+    fun searchOthers(query: String, except: String): List<Note> = search(query).filter { it.id != except }
+
     /** The notes directly in a folder (null: the ones in no folder), newest first. */
     fun contents(folderId: String?): List<Note> = notes.filter { it.folderId == folderId }.sortedByDescending { it.updatedAt }
 
@@ -209,6 +212,31 @@ class IdeaBook(
     }
 
     fun isLinked(a: String, b: String): Boolean = (note(a)?.links?.contains(b) ?: false) || (note(b)?.links?.contains(a) ?: false)
+
+    /** Whether a line joins the two, by hand or by a `[[Title]]` in either one's text (what allEdges draws). */
+    fun isConnected(a: String, b: String): Boolean {
+        if (a == b) return false
+        if (isLinked(a, b)) return true
+        val index = titleIndex()
+        return (note(a)?.let { b in resolve(it.body, index) } ?: false) || (note(b)?.let { a in resolve(it.body, index) } ?: false)
+    }
+
+    /**
+     * Parts the two however they were joined: the hand-made link goes, and each `[[Title]]` in
+     * either one's text that names the other is written plainly, its words kept.
+     */
+    fun disconnect(a: String, b: String) {
+        val index = titleIndex()
+        var didChange = false
+        notes = notes.map { n ->
+            val other = when (n.id) { a -> b; b -> a; else -> return@map n }
+            val links = n.links.filterNot { it == other }
+            val body = unwrapWiki(n.body) { index[it.lowercase()] == other }
+            if (links == n.links && body == n.body) n
+            else { didChange = true; n.copy(links = links, body = body, updatedAt = if (body != n.body) now() else n.updatedAt) }
+        }
+        if (didChange) changed()
+    }
 
     /** Every note's id by its lowercased title; where two share a title the older one wins. */
     fun titleIndex(): Map<String, String> {
@@ -448,6 +476,26 @@ class IdeaBook(
                 if (title.isNotEmpty()) titles.add(title)
             }
             return titles
+        }
+
+        /**
+         * The text with each `[[Title]]` whose title [drop] picks written plainly: `[[B]]` as B and
+         * `[[B|shown]]` as shown. Read as wikiTitles reads, so it drops exactly the links that names.
+         */
+        fun unwrapWiki(text: String, drop: (String) -> Boolean): String {
+            val pieces = text.split("[[")
+            val out = StringBuilder(pieces.first())
+            for (piece in pieces.drop(1)) {
+                val close = piece.indexOf("]]")
+                // no "]]" is no link: read as a line break, which wikiTitles skips too
+                val inner = if (close < 0) "\n" else piece.substring(0, close)
+                val parts = inner.split("|", limit = 2)
+                val title = parts.first().trim { it == ' ' || it == '\t' }
+                if ('\n' in inner || title.isEmpty() || !drop(title)) { out.append("[[").append(piece); continue }
+                val shown = parts.getOrNull(1)?.trim { it == ' ' || it == '\t' }?.takeIf { it.isNotEmpty() } ?: title
+                out.append(shown).append(piece.substring(close + 2))
+            }
+            return out.toString()
         }
 
         /** A name indented by depth with em spaces, for "Move to" and the folder chip. */

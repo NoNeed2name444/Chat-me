@@ -26,6 +26,14 @@ import java.io.File
  */
 class IdeaImportTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun thePickerOffersJsonAndWhatAProviderMayCallIt() {
+        // Stethoscore's export is a .json file; copied through Drive or mail it may come as text or bytes (F2)
+        val types = IdeaStore.IMPORT_TYPES.toList()
+        assertTrue("application/json" in types)
+        assertTrue("text/plain, as Stethoscore's own import took", "text/plain" in types)
+        assertTrue("application/octet-stream" in types)
+    }
     private fun id(n: Int) = "00000000-0000-4000-8000-" + n.toString().padStart(12, '0')
     private val file get() = File(folder.root, IdeaStore.FILE_NAME)
 
@@ -101,6 +109,20 @@ class IdeaImportTest {
         assertTrue(written.getJSONArray("noteFolders").getJSONObject(1).getBoolean("pinned"))
         // nothing but the ideas was read, so nothing else was written
         assertEquals(setOf("notes", "noteFolders"), written.keys().asSequence().toSet())
+    }
+
+    // an id the file lists twice is added once, the first time (as iOS's NoteStore.restore)
+    @Test fun anIdListedTwiceInTheFileIsAddedOnce() {
+        val twice = """
+            {"format":"stethoscore-android-v1",
+             "noteFolders":[{"id":"${id(101)}","name":"Garden","createdAt":0},{"id":"${id(101)}","name":"Garden again","createdAt":0}],
+             "notes":[{"id":"${id(1)}","title":"Paint the shed green","createdAt":0,"updatedAt":0},
+                      {"id":"${id(1)}","title":"Paint the shed blue","createdAt":0,"updatedAt":0}]}
+        """.trimIndent()
+        val store = IdeaStore(folder.root)
+        assertEquals(ImportCounts(ideas = 1, folders = 1), store.importJson(twice))
+        assertEquals(listOf("Paint the shed green"), IdeaStore(folder.root).notes.map { it.title })
+        assertEquals(listOf("Garden"), IdeaStore(folder.root).folders.map { it.name })
     }
 
     @Test fun aSecondImportAddsNothing() {
@@ -212,9 +234,10 @@ class IdeaImportTest {
         assertTrue(store.folders.isEmpty())
         assertArrayEquals(saved, file.readBytes())
 
-        // and over a file it couldn't read, nothing is imported
+        // and over a file it couldn't read and couldn't copy aside, nothing is imported
         val unread = File(folder.newFolder("unread"), IdeaStore.FILE_NAME).also { it.writeText("{ truncated") }
-        val blocked = IdeaStore(unread.parentFile)
+        File(unread.parentFile, "ideas-unreadable-1000.json").mkdir()
+        val blocked = IdeaStore(unread.parentFile) { 1_000_000L }
         assertEquals(SaveFailure.FILE_UNREAD, assertThrows(SaveFailed::class.java) { blocked.importJson(export) }.failure)
         assertTrue(blocked.notes.isEmpty())
         assertEquals("{ truncated", unread.readText())

@@ -41,6 +41,9 @@ struct GraphPerfSpace: View {
     @State private var stats = GraphPerfStats()
     /// The engine's reports so far (the design preview's drawn check).
     @State private var reports: Int = 0
+    /// A map is drawn; until then the wait says what is happening, as the
+    /// other themes' does (Graph3DView) and Android's (IdeasSpace Building).
+    @State private var shown: Bool = false
     @Environment(\.graphics) private var graphics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -51,6 +54,14 @@ struct GraphPerfSpace: View {
                 map(insets: edges(geo))
             }
             .ignoresSafeArea()
+            if !shown && stats.failed.isEmpty {
+                Text(demoInForce > 0 ? "Building \(demoInForce.formatted()) ideas and their links"
+                                     : "Laying out your ideas")
+                    .wardFont(.subheadline)
+                    .foregroundStyle(Color.wardInkSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
             // the design preview only: what the frames drew, for the render
             // check (MapRenderTests), as Graph3DView's GraphDrawnElement
             if GraphPreview.isOn {
@@ -86,7 +97,8 @@ struct GraphPerfSpace: View {
         #if canImport(Metal) && canImport(MetalKit)
         GraphPerfMap(source: source, demo: demoInForce, filter: filter, lens: lens, recenter: recenter, insets: insets,
                      command: command, chosen: chosen, linksFor: linksFor, touch: touch, tier: tier, bold: bold,
-                     contrast: contrast == .increased, reduceMotion: reduceMotion, onStats: { stats = $0; if GraphPreview.isOn { reports += 1 } })
+                     contrast: contrast == .increased, reduceMotion: reduceMotion, onStats: { stats = $0; if GraphPreview.isOn { reports += 1 } },
+                     onShown: { shown = true })
         #else
         Text("This device can\u{2019}t draw the Performance map. Choose another theme.")
         #endif
@@ -100,8 +112,10 @@ struct GraphPerfSpace: View {
         return asked >= GraphPerfDemo.million ? 0 : asked
     }
 
+    /// What the picker ticks is the demo in force, so a million stored by an
+    /// older build ticks "Your ideas", which is what shows.
     private var demoBinding: Binding<Int> {
-        GraphPreview.isOn ? .constant(demoInForce) : $demo
+        GraphPreview.isOn ? .constant(demoInForce) : Binding(get: { demoInForce }, set: { demo = $0 })
     }
 
     /// High quality or Smooth (the Graphics setting); Low Power Mode saves more.
@@ -181,6 +195,8 @@ struct GraphPerfMap: UIViewRepresentable {
     let contrast: Bool
     let reduceMotion: Bool
     let onStats: (GraphPerfStats) -> Void
+    /// A map is drawn (the waiting line over it goes).
+    var onShown: () -> Void = {}
 
     func makeCoordinator() -> GraphPerfCoordinator {
         GraphPerfCoordinator(recenter: recenter, commandSerial: command.serial)
@@ -203,6 +219,7 @@ struct GraphPerfMap: UIViewRepresentable {
 
     private func apply(to view: GraphPerfMapView, _ c: GraphPerfCoordinator) {
         c.touch = touch
+        c.onShown = onShown
         view.onStats = onStats
         view.reduceMotion = reduceMotion
         view.insets = (Float(insets.top), Float(insets.leading), Float(insets.bottom), Float(insets.trailing))
@@ -247,6 +264,10 @@ final class GraphPerfCoordinator {
     private var sceneNumber: Int = 0
     private var chosenID: UUID?
     private var linksID: UUID?
+    /// A card's request that came before any map was shown, run once one is.
+    private var pending: GraphMapCommand.Kind?
+    /// Told once a map is shown, or none ever can be (the waiting line goes).
+    var onShown: () -> Void = {}
 
     init(recenter: Int, commandSerial: Int) {
         self.recenter = recenter
@@ -295,7 +316,12 @@ final class GraphPerfCoordinator {
                 let wanted: GraphPerfInput = input ?? GraphPerfSynthetic.make(GraphPerfSynthetic.Spec(notes: size))
                 return GraphPerfScene.build(wanted)
             }.value
-            guard !Task.isCancelled, let self, let made else { return }
+            guard !Task.isCancelled, let self else { return }
+            // nothing built: said on the map, not a silent empty view
+            guard let made else {
+                self.view?.fail(.sceneNotBuilt)
+                return
+            }
             self.show(made)
         }
     }
@@ -305,15 +331,28 @@ final class GraphPerfCoordinator {
         million = true
         sceneNumber += 1
         view?.show(million: made)
+        onShown()
     }
 
+    /// The scene is taken only once the view shows it, so a hit (a body's
+    /// number) is never read through a scene the renderer does not draw.
     private func show(_ made: GraphPerfScene) {
+        guard let view else { return }
+        guard view.show(made) else {
+            // a device with no Metal says so on the map: nothing to wait for
+            if !view.canDraw { onShown() }
+            return
+        }
         scene = made
         million = false
         sceneNumber += 1
-        view?.show(made)
         applyMask()
         applyChoice()
+        onShown()
+        if let kind = pending {
+            pending = nil
+            run(kind)
+        }
     }
 
     func apply(filter next: GraphPerfFilter, lens: Set<UUID>? = nil) {
@@ -346,7 +385,11 @@ final class GraphPerfCoordinator {
 
     /// A request from the card: a link chip's glide, Fly in, the design preview's hold.
     func run(_ kind: GraphMapCommand.Kind) {
-        guard let scene, let view, !million else { return }
+        guard let scene, let view, !million else {
+            // no map yet: kept for the first one (the serial is already used)
+            if self.scene == nil { pending = kind }
+            return
+        }
         switch kind {
         case .select(let id, let glide):
             if glide, let b = scene.body(id) { view.fly(toBody: b) }

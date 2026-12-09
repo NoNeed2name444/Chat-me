@@ -108,6 +108,8 @@ final class IdeasFiling {
             if !tide.contains(idea) { tide.insert(idea, at: min(at, tide.count)) }
         case let .linked(a, b):
             notes.unlink(a, b)
+        case let .unlinked(holder, other):
+            notes.link(holder, other)
         case let .reshaped(reshape):
             notes.undo(reshape)
         }

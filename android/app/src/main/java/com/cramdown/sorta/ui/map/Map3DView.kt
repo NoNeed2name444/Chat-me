@@ -1,5 +1,7 @@
 package com.cramdown.sorta.ui.map
 
+import androidx.compose.ui.res.stringResource
+import com.cramdown.sorta.R
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
@@ -217,15 +219,21 @@ class MapScene(val tree: Octree, val nodeRadius: Float, val titles: List<String>
          * group the body's style (a galaxy a black hole, a star and the home suns, a gas giant, a rocky
          * planet and a moon rocky, a pulsar, a comet and a resting comet comets). A moon's link to its own
          * planet (kind 3) is left out, as iOS never draws it (GraphMotion.swift:1827). [ids] and
-         * [titles] by body, its labels the names shown.
+         * [titles] by body, its labels the names shown. [looks] are the folder looks by folder id, any case:
+         * a galaxy's re-skins its planets, moons and pulsar ([UniverseBeams.restyled]).
          */
-        fun universe(plan: UniversePlan, tones: Map<Int, LabelRgb> = emptyMap(), leafCapacity: Int = 4096, sky: SkySpace? = null): MapScene {
+        fun universe(plan: UniversePlan, tones: Map<Int, LabelRgb> = emptyMap(), leafCapacity: Int = 4096, sky: SkySpace? = null,
+                     looks: Map<String, SpaceStyle> = emptyMap()): MapScene {
             val bodies = plan.bodies
             val positions = FloatArray(bodies.size * 3)
             for ((i, body) in bodies.withIndex()) {
                 positions[3 * i] = body.home.x; positions[3 * i + 1] = body.home.y; positions[3 * i + 2] = body.home.z
             }
-            val codes = ByteArray(bodies.size) { universeStyle(bodies[it].role).code.toByte() }
+            val byFolder = looks.mapKeys { it.key.uppercase() }
+            val codes = ByteArray(bodies.size) { i ->
+                val galaxy = bodies[i].galaxy.takeIf { it in bodies.indices }?.let { bodies[it].id.uppercase() }
+                (UniverseBeams.restyled(bodies[i].role, galaxy?.let { byFolder[it] }) ?: universeStyle(bodies[i].role)).code.toByte()
+            }
             val drawn = plan.links.filter { UniverseBeams.drawn(it.kind) }
             val edges = IntArray(drawn.size * 2)
             for ((k, link) in drawn.withIndex()) { edges[2 * k] = link.a; edges[2 * k + 1] = link.b }
@@ -1066,7 +1074,7 @@ data class MapFlyTo(val id: String, val serial: Int)
             Box(Modifier.fillMaxSize().then(gestures))
             // the kit's secondary ink on the map's own night blue, as the map's other notes: its
             // callers keep it night (IdeasSpace's SortaTheme), so the ink is night's too
-            Text("This device can’t draw the 3D map. Choose 2D in the theme menu.", Modifier.align(Alignment.Center).padding(WardSpace.xl.wardDp),
+            Text(stringResource(R.string.map_no_3d), Modifier.align(Alignment.Center).padding(WardSpace.xl.wardDp),
                 style = WardType.body.textStyle(), color = wardColor(WardToken.inkSecondary), textAlign = TextAlign.Center)
             return@Box
         }

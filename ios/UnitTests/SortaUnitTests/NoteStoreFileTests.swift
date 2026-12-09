@@ -118,6 +118,10 @@ final class NoteStoreFileTests: XCTestCase {
         let unsaved = store.create(title: "Oil the hinges")
         store.waitForSaves()
         XCTAssertEqual(try Data(contentsOf: url), before, "the file is the one before, byte for byte")
+        // and the Sort screen is told (saveFailures, counted on the main actor)
+        let deadline = Date().addingTimeInterval(5)
+        while store.saveFailures == 0 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(store.saveFailures, 1, "a write that didn't land is counted once")
         XCTAssertEqual(NoteStore(fileURL: url).notes.map(\.id), Sample.notes.map(\.id), "and reads whole")
         try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
         try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
@@ -169,6 +173,69 @@ final class NoteStoreFileTests: XCTestCase {
         let aside = try asideCopies(in: folder, named: "notes-partly-unreadable-")
         XCTAssertEqual(aside.count, 1)
         XCTAssertEqual(try aside.first.map { try Data(contentsOf: $0) }, Data(text.utf8), "the whole file, as it was")
+    }
+
+    /// No copy could be put aside: nothing is written over the file until
+    /// one can be, and then the next save makes it and lands.
+    func testWithNoCopyTheFileIsNeverWrittenOver() throws {
+        let folder = try Sample.folder()
+        let manager = FileManager.default
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            try? manager.removeItem(at: folder)
+        }
+        let url = folder.appendingPathComponent("vignette-notes.json")
+        let garbled = Data("{\"notes\": [{\"title\": \"half".utf8)
+        try garbled.write(to: url)
+        try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        XCTAssertFalse(manager.createFile(atPath: folder.appendingPathComponent("probe").path, contents: Data()),
+                       "the locked folder takes a write, so this test proves nothing here")
+        let store = NoteStore(fileURL: url)
+        XCTAssertTrue(store.savesHeld)
+        XCTAssertEqual(store.readProblem, .unreadable)
+        store.create(title: "Start again")
+        store.waitForSaves()
+        XCTAssertEqual(try Data(contentsOf: url), garbled, "never written over without a copy")
+
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        store.create(title: "And again")
+        store.waitForSaves()
+        XCTAssertFalse(store.savesHeld)
+        let aside = try asideCopies(in: folder, named: "notes-unreadable-")
+        XCTAssertEqual(aside.count, 1)
+        XCTAssertEqual(try aside.first.map { try Data(contentsOf: $0) }, garbled, "the copy, as it was")
+        XCTAssertEqual(try filed(url).notes.map(\.title), ["Start again", "And again"])
+    }
+
+    /// Every iPad window shares one store, so neither writes its older list
+    /// over the other's change.
+    func testEveryWindowSharesOneStore() throws {
+        let folder = try Sample.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("vignette-notes.json")
+        let a = NoteStore.shared(fileURL: url)
+        let b = NoteStore.shared(fileURL: folder.appendingPathComponent(".").appendingPathComponent("vignette-notes.json"))
+        XCTAssertTrue(a === b, "one store for the file")
+        a.create(title: "From the first window")
+        b.create(title: "From the second window")
+        a.waitForSaves()
+        XCTAssertEqual(NoteStore(fileURL: url).notes.map(\.title), ["From the first window", "From the second window"])
+        let other = folder.appendingPathComponent("other.json")
+        XCTAssertFalse(NoteStore.shared(fileURL: other) === a, "another file, another store")
+    }
+
+    /// An id a backup lists twice is added once, the first time.
+    func testAnIdListedTwiceInABackupIsAddedOnce() throws {
+        let folder = try Sample.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = NoteStore(fileURL: folder.appendingPathComponent("vignette-notes.json"))
+        var again = Sample.notes[0]
+        again.title = "The same id again"
+        var folderAgain = Sample.folders[0]
+        folderAgain.name = "The same folder again"
+        XCTAssertEqual(store.restore(notes: [Sample.notes[0], again], folders: [Sample.folders[0], folderAgain]), 1)
+        XCTAssertEqual(store.notes.map(\.title), [Sample.notes[0].title])
+        XCTAssertEqual(store.folders.map(\.name), [Sample.folders[0].name])
     }
 
     private func asideCopies(in folder: URL, named prefix: String) throws -> [URL] {

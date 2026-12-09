@@ -39,8 +39,8 @@ struct RootView: View {
     }
 }
 
-/// The app's one store, opened once at launch and kept for the life of the
-/// window: NoteStore on its file in Application Support, every change saved
+/// The app's one store, opened once at launch and shared by every window:
+/// NoteStore on its file in Application Support, every change saved
 /// through it. It holds the mode too, Sort at every launch (S05b checklist
 /// 1), and what Sort was showing, so a visit to Map comes back to it; a
 /// folder opened on the map opens in Sort. Where the window is broad (700
@@ -49,7 +49,9 @@ struct RootView: View {
 /// it at a file of its own in the temporary folder instead, new for a new
 /// name; a Release build ignores the argument.
 struct IdeasRoot: View {
-    @StateObject private var notes = NoteStore(fileURL: IdeasRoot.storeURL)
+    /// One store for every window (NoteStore.shared): two iPad windows each
+    /// with their own wrote over each other's changes.
+    @StateObject private var notes = NoteStore.shared(fileURL: IdeasRoot.storeURL)
     @State private var filing = IdeasFiling()
     /// Ideas like this, Collide, Split and Join (S06c): what the editor,
     /// the map and the board share.

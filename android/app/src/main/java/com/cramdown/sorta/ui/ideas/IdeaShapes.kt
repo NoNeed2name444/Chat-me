@@ -119,6 +119,20 @@ sealed interface ShapeSheet {
         say(res.getString(R.string.echoes_linked, titleOf(other))) { book.unlink(from, other) }
     }
 
+    /**
+     * Removes the hand-made link between [from] and [other], with Undo, which puts it back on the idea
+     * that held it; nothing when there is no such link.
+     */
+    fun unlink(from: String, other: String) {
+        val holder = when {
+            book.note(from)?.links?.contains(other) == true -> from to other
+            book.note(other)?.links?.contains(from) == true -> other to from
+            else -> return
+        }
+        book.unlink(from, other)
+        say(res.getString(R.string.editor_unlinked, titleOf(other))) { book.link(holder.first, holder.second) }
+    }
+
     /** The split chooser for [id], or, for an idea of one sentence, why not. */
     fun askSplit(id: String) {
         val note = book.note(id) ?: return
@@ -265,8 +279,8 @@ private class EchoIndex { var version = -1; var index: IdeaEchoes.Index? = null 
 @Composable private fun IdeaPickerSheet(book: IdeaBook, version: Int, id: String, title: String, overMap: Boolean,
                                         onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
-    val others = remember(book, version, id) { book.notes.filter { it.id != id }.sortedByDescending { it.updatedAt } }
-    val shown = if (query.isBlank()) others else others.filter { it.title.contains(query.trim(), ignoreCase = true) || it.body.contains(query.trim(), ignoreCase = true) }
+    // every word, anywhere in the title, details or tags (IdeaBook.search, as iOS's picker)
+    val shown = remember(book, version, id, query) { book.searchOthers(query, id) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = wardColor(WardToken.background)) {
         if (overMap) LightIconsOverTheMap()

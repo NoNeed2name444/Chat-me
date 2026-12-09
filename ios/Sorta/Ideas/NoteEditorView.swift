@@ -567,6 +567,15 @@ struct NoteEditorView: View {
         }
     }
 
+    /// Removes the hand-made link to `id`, with Undo in the editor's notice,
+    /// as a link from the echoes has; Undo puts it back on the idea that held it.
+    private func unlink(_ id: UUID, named: String) {
+        let holder: (UUID, UUID) = notes.note(current)?.links.contains(id) == true ? (current, id) : (id, current)
+        guard notes.note(holder.0)?.links.contains(holder.1) == true else { return }
+        notes.unlink(current, id)
+        filing.notice = IdeasNotice(text: IdeasWords.unlinked(named), undo: .unlinked(holder.0, holder.1))
+    }
+
     private func isHandLinked(_ id: UUID) -> Bool {
         notes.isLinked(current, id)
     }
@@ -604,14 +613,14 @@ struct NoteEditorView: View {
         .contextMenu {
             if hand {
                 Button(IdeasWords.unlink, systemImage: "xmark", role: .destructive) {
-                    notes.unlink(current, id)
+                    unlink(id, named: named)
                 }
             }
         }
         .swipeActions {
             if hand {
                 Button(IdeasWords.unlink, systemImage: "xmark", role: .destructive) {
-                    notes.unlink(current, id)
+                    unlink(id, named: named)
                 }
             }
         }

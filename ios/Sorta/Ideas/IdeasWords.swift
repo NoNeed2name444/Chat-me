@@ -128,6 +128,17 @@ enum IdeasWords {
         String(localized: "store.partlyUnreadable",
                defaultValue: "Some saved ideas didn't open. A copy of them is kept safe on this device.")
     }
+    static var storeUnreadableHeld: String {
+        String(localized: "store.unreadableHeld",
+               defaultValue: "Your saved ideas didn't open. They're kept safe on this device, so new changes won't save for now.")
+    }
+    static var storePartlyUnreadableHeld: String {
+        String(localized: "store.partlyUnreadableHeld",
+               defaultValue: "Some saved ideas didn't open. They're kept safe on this device, so new changes won't save for now.")
+    }
+    static var saveFailed: String {
+        String(localized: "store.saveFailed", defaultValue: "That change didn't save. Try again.")
+    }
     static var close: String { String(localized: "store.notice.close", defaultValue: "Close") }
 
     // MARK: the editor
@@ -150,6 +161,10 @@ enum IdeasWords {
     }
     static var missingIdea: String { String(localized: "editor.missingIdea", defaultValue: "Missing idea") }
     static var unlink: String { String(localized: "editor.unlink", defaultValue: "Unlink") }
+    /// The notice after a hand-made link is removed, with Undo.
+    static func unlinked(_ title: String) -> String {
+        String(localized: "editor.unlinked %@", defaultValue: "Unlinked from \u{201C}\(title)\u{201D}.")
+    }
     static func chipSpoken(_ folder: String) -> String {
         String(localized: "editor.chip.spoken %@", defaultValue: "Folder, \(folder)")
     }

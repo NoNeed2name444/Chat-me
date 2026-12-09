@@ -292,6 +292,10 @@ object IdeaBoardFit {
      */
     data class Tools(val width: Double, val height: Double, val centred: Boolean)
 
+    /** A column of [count] round tools [target] tall, [spacing] apart, with [gutter] round it: the box's height. */
+    fun columnHeight(count: Int, target: Double, spacing: Double, gutter: Double): Double =
+        count * target + max(count - 1, 0) * spacing + 2 * gutter
+
     /** The rectangle [tools] take in the board's own view, in dp: left, top, right, bottom. */
     fun toolsRect(view: Size, hidden: Double, tools: Tools): DoubleArray {
         val seen = max(view.height - hidden, 0.0)

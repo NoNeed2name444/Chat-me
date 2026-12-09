@@ -1,5 +1,6 @@
 package com.cramdown.sorta.ui.ward
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +62,13 @@ data class SwitcherItem<T>(val value: T, val title: String, val icon: ImageVecto
 ) {
     val large = wardAccessibilitySize()
     var listing by remember { mutableStateOf(false) }
+    // a light tick when the choice changes, as iOS's sensoryFeedback(.selection) (FloatingSwitcher.swift),
+    // kept to the person's haptics setting; not at first show, nor when a rebuild keeps the choice
+    val view = LocalView.current
+    var felt by remember { mutableStateOf(selection) }
+    LaunchedEffect(selection) {
+        if (selection != felt) { felt = selection; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    }
     if (collapsed || large) SwitcherBubble(items, selection, onSelect, toggleTag) { if (large) listing = true else setCollapsed(false) }
     else SwitcherStrip(items, selection, onSelect, toggleTag) { setCollapsed(true) }
     if (listing) SwitcherListSheet(items, selection, { onSelect(it); listing = false }) { listing = false }

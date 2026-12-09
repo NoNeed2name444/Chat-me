@@ -5,7 +5,9 @@
          with required="false" (aapt2's badging lists it as uses-gl-es, never as not required),
          and it would hide the app from phones without 3.0 -->
     <application android:theme="@style/AppTheme" android:label="@string/app_name" android:icon="${appIcon}" android:allowBackup="false" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true">
+        <!-- singleTop: a share or a sorta:// link sent to Sorta while it is on top reaches the open window
+             (onNewIntent) rather than opening a second one; every window shares one store (IdeaStore.shared) -->
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <!-- Sorta's own links, sorta://..., as on iOS (CFBundleURLTypes) -->
             <intent-filter>

@@ -1,6 +1,7 @@
 package com.cramdown.sorta.data
 
 import com.cramdown.sorta.ideas.NoteFolder
+import androidx.annotation.VisibleForTesting
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -13,13 +14,17 @@ import java.nio.file.StandardCopyOption
 // The store's notes parts, copied from Stethoscore (reference/stethoscore-aec2af1c/android/app/src/main/
 // java/com/stethoscore/app/data/StudyStore.kt): load (:79-88, with :96,108 for notes and noteFolders
 // only), save through a temporary file and an atomic move with memory put back if it fails (:150-169),
-// saving refused while a file it couldn't read is there (loadError, :85-86,153), replaceIdeas
+// saving refused while a file it couldn't read is there (loadError, :85-86,153; Sorta copies it aside first and saves on,
+// as iOS does, and refuses only while no copy could be made), replaceIdeas
 // (:431-436), and the import (importJson and mergeBackup, :266-296) for the ideas alone. Every failure
 // is a case with no words: step 4's screens word them.
 
 /** Why the store didn't save. Nothing on disk changed, and memory is as it is on disk. */
 enum class SaveFailure {
-    /** The file is there, and couldn't be read when the store opened: it is kept, and never written over. */
+    /**
+     * The file is there, couldn't be read when the store opened, and no copy of it could be put aside:
+     * it is kept, and never written over until a copy is made.
+     */
     FILE_UNREAD,
     /** The write didn't land. */
     NOT_WRITTEN,
@@ -58,13 +63,25 @@ data class ImportCounts(val ideas: Int = 0, val folders: Int = 0, val links: Int
  * An IdeaBook works on a copy and hands each change to [replaceIdeas] (its onChange); the app wires
  * one to it in step 4. Nothing opens the store at launch yet.
  */
-class IdeaStore(private val directory: File) {
+class IdeaStore(private val directory: File, private val clock: () -> Long = { System.currentTimeMillis() }) {
     private val file = File(directory, FILE_NAME)
     /** The file as last read: fields a later version writes beside the ideas are written back. */
     private var original = JSONObject()
-    /** Set when the file is there but couldn't be read; saving is refused until a load reads it. */
+    /**
+     * Set when the file was there but couldn't be read at launch. It is copied aside first
+     * ([RecoveryCopies], as iOS's NoteStore.load and RecoveryFiles.putAside), and the store starts empty
+     * and saves as usual; the Sort screen says so once.
+     */
+    var unread: Boolean = false
+        private set
+    /**
+     * Set while a file that couldn't be read has no copy beside it (the copy failed, as on a full
+     * disk): saving is refused, so it is never written over; each save tries the copy again.
+     */
     var loadFailed: Boolean = false
         private set
+    /** A hash of the file's bytes as this store last read or wrote them; null when there was no file. */
+    private var diskHash: Int? = null
     var notes: List<Note> = emptyList()
         private set
     var folders: List<NoteFolder> = emptyList()
@@ -78,14 +95,26 @@ class IdeaStore(private val directory: File) {
 
     @Synchronized fun load() {
         if (!file.exists()) return
+        val bytes = try { file.readBytes() } catch (e: Exception) { null }
         try {
-            restore(parse(JSONObject(file.readText())))
+            restore(parse(JSONObject(String(bytes ?: throw JSONException("unread"), Charsets.UTF_8))))
             committed = current()
+            diskHash = bytes.contentHashCode()
+            unread = false
             loadFailed = false
         } catch (e: Exception) {
-            // left where it is, as it is
-            loadFailed = true
+            // the next save would write over ideas this version couldn't read: a copy goes aside
+            // first, and only once it is there may the store write
+            unread = true
+            loadFailed = RecoveryCopies.putAside(file, UNREADABLE_COPY, clock()) == null
+            diskHash = bytes?.contentHashCode()
         }
+    }
+
+    /** Whether the file on disk is still what this store last read or wrote. */
+    @Synchronized internal fun matchesDisk(): Boolean {
+        val now = if (file.exists()) runCatching { file.readBytes().contentHashCode() }.getOrNull() ?: return false else null
+        return now == diskHash
     }
 
     private fun current() = Saved(original, notes, folders)
@@ -103,7 +132,11 @@ class IdeaStore(private val directory: File) {
     @Synchronized fun save() {
         val temporary = File(directory, "$FILE_NAME.tmp")
         try {
-            if (loadFailed) throw SaveFailed(SaveFailure.FILE_UNREAD)
+            if (loadFailed) {
+                // try the copy again: a disk that was full may have room now
+                if (RecoveryCopies.putAside(file, UNREADABLE_COPY, clock()) == null) throw SaveFailed(SaveFailure.FILE_UNREAD)
+                loadFailed = false
+            }
             if (!(directory.exists() || directory.mkdirs())) throw SaveFailed(SaveFailure.NOT_WRITTEN)
             val bytes = snapshot().toString().toByteArray(Charsets.UTF_8)
             FileOutputStream(temporary).use { stream -> stream.write(bytes); stream.fd.sync() }
@@ -114,6 +147,7 @@ class IdeaStore(private val directory: File) {
                 if (!temporary.renameTo(file)) throw SaveFailed(SaveFailure.NOT_WRITTEN)
             }
             committed = current()
+            diskHash = bytes.contentHashCode()
         } catch (e: Exception) {
             restore(committed)
             temporary.delete()
@@ -144,10 +178,11 @@ class IdeaStore(private val directory: File) {
         }
         val incoming = try { parse(root) } catch (_: JSONException) { throw ImportRefused(ImportRefusal.UNREADABLE) }
         // mergeBackup: adds what this device does not have yet; anything already here wins
-        val noteIds = notes.map { it.id }.toSet()
-        val added = incoming.notes.filter { it.id !in noteIds }
-        val folderIds = folders.map { it.id }.toSet()
-        val addedFolders = incoming.folders.filter { it.id !in folderIds }
+        // an id listed twice in the file is added once, the first time, as already here wins
+        val noteIds = notes.map { it.id }.toHashSet()
+        val added = incoming.notes.filter { noteIds.add(it.id) }
+        val folderIds = folders.map { it.id }.toHashSet()
+        val addedFolders = incoming.folders.filter { folderIds.add(it.id) }
         if (added.isEmpty() && addedFolders.isEmpty()) return ImportCounts()
         notes = notes + added
         folders = folders + addedFolders
@@ -208,8 +243,33 @@ class IdeaStore(private val directory: File) {
 
     companion object {
         const val FILE_NAME = "ideas.json"
+        /** The name a copy of an unreadable ideas.json is put aside under, before "-<seconds>.json" (iOS: notes-unreadable). */
+        const val UNREADABLE_COPY = "ideas-unreadable"
+
+        private var sharedStore: Pair<File, IdeaStore>? = null
+
+        /**
+         * The one store on [directory] for the whole process, so every window (a second MainActivity,
+         * one a share from another app opens, one beside it in split screen) works on the same ideas
+         * and none writes an older list over another's change. A store whose file has changed on disk
+         * since it last read or wrote it (written by something else) is opened again from the file.
+         */
+        @Synchronized fun shared(directory: File): IdeaStore {
+            val key = runCatching { directory.canonicalFile }.getOrDefault(directory.absoluteFile)
+            sharedStore?.let { (dir, store) -> if (dir == key && store.matchesDisk()) return store }
+            return IdeaStore(directory).also { sharedStore = key to it }
+        }
+
+        /** Forgets the shared store, so the next [shared] reads the file again, as a new process would. For the tests' relaunch. */
+        @VisibleForTesting internal fun forgetShared() { synchronized(this) { sharedStore = null } }
         /** Stethoscore's Android export, the one version there is (StudyStore.kt:129). */
         const val EXPORT_FORMAT = "stethoscore-android-v1"
+        /**
+         * What the import's file picker offers: Stethoscore's export is JSON, which a provider may report as
+         * text or as plain bytes (a copy through Drive or mail), so those are offered too, as Stethoscore's own
+         * import took JSON and text; what is picked is still read and checked by its format.
+         */
+        val IMPORT_TYPES: Array<String> get() = arrayOf("application/json", "text/plain", "application/octet-stream")
         private const val EXPORT_FAMILY = "stethoscore-android-"
         /** StudyStore.importJson's limit (:267). */
         const val MAX_IMPORT_BYTES = 32 * 1024 * 1024

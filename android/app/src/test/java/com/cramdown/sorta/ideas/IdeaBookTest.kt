@@ -87,6 +87,28 @@ class IdeaBookTest {
         assertEquals("loose notes", listOf(id(3), id(1)), b.contents(null).map { it.id })
     }
 
+    @Test fun thePickersFindEveryWordAnywhereButTheOpenIdea() {
+        // the link picker and the Join and Collide picker (F2): words apart, in the details, or in a tag,
+        // as iOS's notes.search; before, Android looked for the whole phrase in the title only
+        val b = book(listOf(
+            Note(id = id(1), title = "Raised beds", body = "line them with garden fleece", updatedAt = 10),
+            Note(id = id(2), title = "", body = "Water butt by the shed", updatedAt = 20),
+            Note(id = id(3), title = "Compost", tags = listOf("garden"), updatedAt = 30),
+            Note(id = id(4), title = "Garden beds", updatedAt = 40),
+        ))
+        assertEquals("words apart, title and details", listOf(id(4), id(1)), b.searchOthers("garden beds", id(2)).map { it.id })
+        assertEquals("details only", listOf(id(2)), b.searchOthers("shed", id(1)).map { it.id })
+        assertEquals("a tag, and never the open idea", listOf(id(3), id(1)), b.searchOthers("garden", id(4)).map { it.id })
+        assertEquals("no words: every other idea, newest first", listOf(id(4), id(3), id(1)), b.searchOthers(" ", id(2)).map { it.id })
+    }
+
+    @Test fun theEditorSavesTheTitleTrimmed() {
+        // as iOS's commit (NoteEditorView.swift, title trimmed of spaces and line breaks)
+        assertEquals("Fix the gate", NoteEditing.storedTitle("  Fix the gate \n"))
+        assertEquals("", NoteEditing.storedTitle(" \n "))
+        assertEquals("inner  spaces stay", NoteEditing.storedTitle("inner  spaces stay"))
+    }
+
     @Test fun linksAreHeldOnceAndReadBothWays() {
         val b = book(listOf(Note(id = id(1), title = "A"), Note(id = id(2), title = "B")))
         b.link(id(1), id(2))
@@ -100,6 +122,34 @@ class IdeaBookTest {
         b.link(id(1), id(2))
         b.delete(id(2))
         assertTrue("deleting a note removes the hand links to it", b.note(id(1))!!.links.isEmpty())
+    }
+
+    @Test fun disconnectPartsATitleLinkAsWellAsAHandMadeOne() {
+        // the board's Connect on two cards joined by [[B]]: they read as joined, and parting them drops the line
+        val b = book(listOf(Note(id = id(1), title = "A", body = "See [[B]] and [[b|the other]], not [[C]] or [[B"),
+            Note(id = id(2), title = "B"), Note(id = id(3), title = "C")))
+        assertFalse("no hand-made link", b.isLinked(id(1), id(2)))
+        assertTrue("but a line, either way round", b.isConnected(id(2), id(1)))
+        assertFalse("never with itself", b.isConnected(id(1), id(1)))
+        clock = 5_000L
+        b.disconnect(id(2), id(1))
+        assertEquals("each [[B]] written plainly, the shown words kept; the rest as written",
+            "See B and the other, not [[C]] or [[B", b.note(id(1))!!.body)
+        assertFalse("parted", b.isConnected(id(1), id(2)))
+        assertTrue("the line to C stays", b.isConnected(id(1), id(3)))
+        assertFalse("no line on the board", b.allEdges().any { setOf(it.first, it.second) == setOf(id(1), id(2)) })
+        assertEquals("an edit, so its time moves", 5_000L, b.note(id(1))!!.updatedAt)
+        b.link(id(2), id(1))
+        b.disconnect(id(1), id(2))
+        assertFalse("a hand-made link goes too", b.isConnected(id(1), id(2)))
+        assertEquals("unlink alone leaves a [[Title]] as it is (the editor's own)", "x [[C]]",
+            book(listOf(Note(id = id(4), title = "D", body = "x [[C]]"), Note(id = id(3), title = "C"))).also { it.unlink(id(4), id(3)) }.note(id(4))!!.body)
+    }
+
+    @Test fun unwrapWikiReadsAsWikiTitlesDoes() {
+        val text = "[[ A ]] [[A|]] [[A\nB]] [[]] [[A|  shown  ]]"
+        assertEquals("A A [[A\nB]] [[]] shown", IdeaBook.unwrapWiki(text) { it == "A" })
+        assertEquals("nothing picked, nothing changed", text, IdeaBook.unwrapWiki(text) { false })
     }
 
     @Test fun wikiTitlesAsObsidianReadsThem() {

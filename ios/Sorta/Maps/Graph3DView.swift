@@ -137,6 +137,8 @@ struct Graph3DView: View {
     @AppStorage(SpaceSettings.linkLengthKey) private var linkLength: Double = GraphLinkLength.standard
     /// The Look menu's Link length bar is up.
     @State private var tuningLinks: Bool = false
+    /// Performance's demo choice, read so the owner's hints stay off a demo.
+    @AppStorage(GraphPerfDemo.key) private var perfDemo: Int = 0
     /// Which themes' first-run card has shown the touch lines.
     @AppStorage(GraphMapTouch.seenKey) private var touchSeen: String = ""
     /// Touching the map (GraphTouchModel): what is chosen, whether its
@@ -259,6 +261,7 @@ struct Graph3DView: View {
         }
         // a chosen body deleted or gone: let it go
         .onChange(of: notes.notes) { _, _ in forgetGone() }
+        .onChange(of: sizedByLength) { _, sized in if !sized { tuningLinks = false } }
         .onChange(of: notes.folders) { _, _ in forgetGone() }
         .task {
             // the design preview's deletions, to catch bodies dying
@@ -320,24 +323,13 @@ struct Graph3DView: View {
         }
         .overlay {
             if (filter != .all || lens != nil) && shownCount == 0 {
-                Group {
-                    if filter == .all {
-                        Text(IdeasWords.lensEmpty)
-                    } else {
-                        Text("Nothing here for this filter.")
-                    }
-                }
-                    .wardFont(.footnote)
-                    .foregroundStyle(Color.wardInkSecondary)
-                    .allowsHitTesting(false)
+                emptyFilterLine
             }
         }
         .overlay(alignment: .top) {
             // a near-empty map with no folders yet: how to start a collection
-            if notes.folders.isEmpty && notes.notes.count < 25 && !GraphPreview.isOn {
-                GraphEmptyHint(theme: built.theme) { addingFolder = true }
-                    .padding(.horizontal, WardSpace.xl)
-                    .padding(.top, WardSpace.m)
+            if startHintShown {
+                startHint(built.theme)
             } else if let id = flownRegion, let name = built.names[id] {
                 GraphRegionPill(text: name)
                     .padding(.top, WardSpace.s)
@@ -380,12 +372,57 @@ struct Graph3DView: View {
         .coversSky()
     }
 
+    /// The line over a map that a filter or the lenses left empty.
+    private var emptyFilterLine: some View {
+        Group {
+            if filter == .all {
+                Text(IdeasWords.lensEmpty)
+            } else {
+                Text("Nothing here for this filter.")
+            }
+        }
+        .wardFont(.footnote)
+        .foregroundStyle(Color.wardInkSecondary)
+        .allowsHitTesting(false)
+    }
+
+    /// A near-empty map with no folders yet (never over a demo vault).
+    private var startHintShown: Bool {
+        notes.folders.isEmpty && notes.notes.count < 25 && !GraphPreview.isOn && !perfDemoShown
+    }
+
+    private func startHint(_ theme: GraphTheme) -> some View {
+        GraphEmptyHint(theme: theme) { addingFolder = true }
+            .padding(.horizontal, WardSpace.xl)
+            .padding(.top, WardSpace.m)
+    }
+
+    /// Performance is showing a demo vault, not the owner's notes
+    /// (GraphPerfSpace.demoInForce: a million asked for is none).
+    private var perfDemoShown: Bool {
+        theme.bodies == .points && perfDemo > 0 && perfDemo < GraphPerfDemo.million
+    }
+
+    /// Performance's empty line: a folder filter always shows the folder's
+    /// own body, so only the kinds, Linked and the lenses can empty it.
+    private var perfEmpty: Bool {
+        guard !perfDemoShown, filter != .all || lens != nil else { return false }
+        if case .folder = filter, lens == nil { return false }
+        return shownCount == 0
+    }
+
     /// The Performance theme's map (GraphPerfSpace), with the same tools,
-    /// peek card and options as every other theme.
+    /// peek card, options, empty line and starting hint as every other theme.
     private var perfSpace: some View {
         GraphPerfSpace(source: perfSource, filter: filter, lens: lens, recenter: recenter, command: command,
                        chosen: selection.selected, linksFor: selection.linksShown ? selection.selected : nil,
                        touch: touchHandlers, bold: bold, mapInsets: { mapInsets($0) })
+            .overlay {
+                if perfEmpty { emptyFilterLine }
+            }
+            .overlay(alignment: .top) {
+                if startHintShown { startHint(.performance) }
+            }
             .overlay(alignment: .bottom) {
                 bottomPanels(nil)
             }
@@ -402,7 +439,9 @@ struct Graph3DView: View {
     @ViewBuilder
     private func bottomPanels(_ built: GraphScene?) -> some View {
         VStack(spacing: WardSpace.m) {
-            if tuningLinks {
+            // only where the length plans the map: a single look switched
+            // to while the bar is up puts it away (tuneLinksAction)
+            if tuningLinks && sizedByLength {
                 GraphLinkLengthBar(value: linkBinding, done: { tuningLinks = false })
                     .transition(.move(edge: .bottom))
             }
@@ -634,6 +673,10 @@ struct Graph3DView: View {
         case "Fly in":
             if selection.selected != id { handle(.tapBody(id)) }
             command.send(.flyIn(id))
+        case "Rename":
+            renaming = optionsTarget(id, in: built, at: nil)
+        case "Add idea here":
+            addingInto = optionsTarget(id, in: built, at: nil)
         case "Delete":
             askToDelete(optionsTarget(id, in: built, at: nil))
         case "Split\u{2026}":
@@ -688,6 +731,9 @@ struct Graph3DView: View {
 
     /// Asks first for a folder; deletes an idea at once, with Undo.
     private func askToDelete(_ target: GraphOptionsTarget) {
+        // the home (the vault's star, or the cell of the ideas in no folder)
+        // is no folder to delete: never promise it
+        guard !target.home else { return }
         if target.folder {
             deleting = target
         } else {
@@ -1198,6 +1244,10 @@ struct Graph3DView: View {
         built = nil
         let input: GraphPerfInput = GraphPerfAdapter.input(store: notes, edges: notes.allEdges(),
                                                            linkScale: linkValue)
+        // a setting the engine does not read (Reduce Motion, the looks,
+        // quality, bold, contrast) changes the signature but not the input:
+        // the map is not built again, so it does not settle again
+        if let old = perfSource, old.input == input { return }
         perfSource = GraphPerfSource(version: (perfSource?.version ?? 0) + 1, input: input)
     }
 
@@ -2662,9 +2712,10 @@ struct GraphSCNView: UIViewRepresentable {
         /// SceneKit's camera control brings its own gestures. Each of its
         /// drags is told to wait until ours has decided the finger is not on
         /// a note, so a drag on a note moves the note and a drag anywhere
-        /// else turns the space; and each of its double taps waits for ours
-        /// to find no note under the finger, so two taps on a note open it
-        /// and two taps on empty space still bring the camera back.
+        /// else turns the space; and each of its double taps waits for ours,
+        /// which takes every double tap: two taps on a note open it, and two
+        /// taps on empty space recentre (opened), leaving a flown-in folder
+        /// as Android's double tap does.
         private func wireCameraGestures(in view: SCNView) {
             for other in view.gestureRecognizers ?? [] {
                 let key = ObjectIdentifier(other)
@@ -2685,10 +2736,11 @@ struct GraphSCNView: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let view else { return true }
             if gesture === doubleTapper {
-                // only on a body; on empty space SceneKit's own double tap
-                // takes over
-                let point: CGPoint = gesture.location(in: view)
-                return pick(at: point, radius: 28, in: view) != nil
+                // everywhere: on empty space too, so opened() recentres and
+                // lets the flown-in folder go; SceneKit's own double tap
+                // moved the camera back but kept the folder's pill and its
+                // later reframes
+                return true
             }
             guard gesture === holder else { return true }
             let point: CGPoint = gesture.location(in: view)
@@ -3235,7 +3287,7 @@ struct GraphSCNView: UIViewRepresentable {
                 element.accessibilityTraits = .button
                 element.accessibilityHint = "Shows its card."
                 var actions: [UIAccessibilityCustomAction] = []
-                for name in GraphPeek.actions(folder: folder) {
+                for name in GraphPeek.actions(folder: folder, home: id == GraphUniverse.homeID) {
                     let action = UIAccessibilityCustomAction(name: name) { [weak self] _ in
                         self?.touch.voice(id, name)
                         return true

@@ -202,11 +202,21 @@ class SpaceBodies(val tree: Octree, val nodeRadius: Float, val capacity: Int = 9
     private val masked = BooleanArray(tree.nodeCount)
     private val previous = IntArray(capacity)
     private var previousCount = 0
-    private val sunNodes: IntArray = run {
+    /**
+     * Whether node [i] lights the others: a body drawn as a sun, but not a planet a folder look dresses
+     * as one (UniverseBeams.restyled; its look is PLAIN, where a star's and the home's are a tier or dark).
+     * iOS's lights are the Universe's stars and home whatever the looks (GraphUniverseScene.swift:293-303).
+     */
+    private fun lights(i: Int): Boolean =
+        tree.groups[i].toInt() == SpaceStyle.SUN.code && (looks?.getOrNull(i)?.let { it != UniverseLooks.PLAIN } ?: true)
+    /** Read once [looks] is in, on the first frame that wants a light. */
+    private val sunNodes: IntArray by lazy {
         val suns = IntList(16)
-        for (i in 0 until tree.nodeCount) if (tree.groups[i].toInt() == SpaceStyle.SUN.code) suns.add(i)
+        for (i in 0 until tree.nodeCount) if (lights(i)) suns.add(i)
         if (suns.size > MAX_LIGHTS) IntArray(0) else suns.toArray()
     }
+    /** The nodes that light the others, chunk order (empty past [MAX_LIGHTS]): for the tests. */
+    internal val lightNodes: IntArray get() = sunNodes
     private val heapNode = IntArray(capacity)
     private val heapDepth = FloatArray(capacity)
     private var heapSize = 0
@@ -501,7 +511,7 @@ class SpaceBodies(val tree: Octree, val nodeRadius: Float, val capacity: Int = 9
             dist[k] = d; best[k] = i
         }
         if (sunNodes.isNotEmpty()) sunNodes.forEach(::consider)
-        else for (k in 0 until heapSize) if (tree.groups[heapNode[k]].toInt() == SpaceStyle.SUN.code) consider(heapNode[k])
+        else for (k in 0 until heapSize) if (lights(heapNode[k])) consider(heapNode[k])
         return best.filter { it >= 0 }.map { floatArrayOf(at(it, 0), at(it, 1), at(it, 2), 1f) }
     }
 
@@ -738,27 +748,44 @@ object UniverseBeams {
         UniverseRole.COMET, UniverseRole.OORT -> SpaceStyle.COMET
     }
 
-    /** How much past its planned sphere a body is drawn: a star and an unringed planet 1.2 (GraphUniverseScene.swift:100-104), else 1. */
-    fun grow(body: UniverseBody): Float {
+    /**
+     * A folder look on a body of its galaxy (iOS's dress, GraphUniverseScene.swift:89-92, :285-296): planets,
+     * moons and the pulsar take [look], keeping their role, orbit and size; folders and comets never do.
+     * Null where the body is drawn as its role is: no look, or the look its role already has.
+     */
+    fun restyled(role: UniverseRole, look: SpaceStyle?): SpaceStyle? = when (role) {
+        UniverseRole.GAS_GIANT, UniverseRole.ROCKY, UniverseRole.MOON, UniverseRole.PULSAR -> look?.takeIf { it != style(role) }
+        else -> null
+    }
+
+    /** The style a body is drawn in: [restyle] (a folder look, [restyled]) or its role's. */
+    fun drawnStyle(body: UniverseBody, restyle: SpaceStyle? = null): SpaceStyle = restyle ?: style(body.role)
+
+    /**
+     * How much past its planned sphere a body is drawn: a star and an unringed planet 1.2 (GraphUniverseScene.swift:100-104),
+     * else 1. Restyled as a planet, it is an unringed one.
+     */
+    fun grow(body: UniverseBody, restyle: SpaceStyle? = null): Float {
+        if (restyle != null) return if (restyle == SpaceStyle.ROCKY || restyle == SpaceStyle.GAS_GIANT) 1.2f else 1f
         val grown = body.role == UniverseRole.STAR || body.role == UniverseRole.HOME ||
             ((body.role == UniverseRole.GAS_GIANT || body.role == UniverseRole.ROCKY) && !body.ringed)
         return if (grown) 1.2f else 1f
     }
 
     /** A body's drawn radius: its sphere × [grow]. */
-    fun radius(body: UniverseBody): Float = body.sphere * grow(body)
+    fun radius(body: UniverseBody, restyle: SpaceStyle? = null): Float = body.sphere * grow(body, restyle)
 
     /**
      * The radius the shaders take for a body (SpaceBodies.radii, vCenter.w): drawn ÷ its style's bodyScale,
      * as iOS hands its kit sphere × grow ÷ bodyScale (GraphUniverseScene.swift:104) and the kit multiplies
      * back (GraphNodeFactory.swift:171), so the body is drawn at exactly sphere × grow.
      */
-    fun shaderRadius(body: UniverseBody): Float = radius(body) / style(body.role).bodyScale
+    fun shaderRadius(body: UniverseBody, restyle: SpaceStyle? = null): Float = radius(body, restyle) / drawnStyle(body, restyle).bodyScale
 
     /** Where a body's links stop before their trim (iOS's linkRadius, GraphNodeFactory.swift:390-395): a pulsar's and a comet's 0.45 of [shaderRadius], else the drawn radius. */
-    fun reach(body: UniverseBody): Float = when (style(body.role)) {
-        SpaceStyle.PULSAR, SpaceStyle.COMET -> shaderRadius(body) * 0.45f
-        else -> radius(body)
+    fun reach(body: UniverseBody, restyle: SpaceStyle? = null): Float = when (drawnStyle(body, restyle)) {
+        SpaceStyle.PULSAR, SpaceStyle.COMET -> shaderRadius(body, restyle) * 0.45f
+        else -> radius(body, restyle)
     }
 }
 
@@ -766,7 +793,8 @@ object UniverseBeams {
  * A Universe body's look within its style (S05h; iOS's dress, GraphUniverseScene.swift:265-305, and
  * GraphNodeFactory.swift:365-372), the shaders' vMark.z: a star's tier colour, a dark (empty) star
  * with no corona, an empty galaxy's black hole with no disk, a gas giant with no ring unless ringed.
- * The moon's own look and a resting comet with no tail are named but not yet drawn apart.
+ * A moon is drawn as the moon's own grey sphere with a faint glow, and a resting comet with no tail
+ * (SpaceShaders' ROCKY_MAIN and COMET_MAIN).
  */
 object UniverseLooks {
     const val PLAIN = 0f
@@ -785,6 +813,17 @@ object UniverseLooks {
         TIER_3 -> Vec3(1.0f, 0.52f, 0.36f)
         DARK_STAR -> Vec3(0.42f, 0.20f, 0.14f)
         else -> Vec3(1f, 1f, 1f)
+    }
+
+    /**
+     * Restyled by a folder look ([UniverseBeams.restyled]): an unringed planet, a black hole with no
+     * disk (so it keeps the planet's footprint), else plain (GraphUniverseScene.swift:296-302).
+     */
+    fun of(body: UniverseBody, restyle: SpaceStyle?): Float = when (restyle) {
+        null -> of(body)
+        SpaceStyle.GAS_GIANT -> UNRINGED
+        SpaceStyle.BLACK_HOLE -> EMPTY_GALAXY
+        else -> PLAIN
     }
 
     fun of(body: UniverseBody): Float = when (body.role) {

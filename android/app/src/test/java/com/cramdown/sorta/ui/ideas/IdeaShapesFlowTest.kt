@@ -1,5 +1,9 @@
 package com.cramdown.sorta.ui.ideas
 
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasClickAction
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -106,6 +110,27 @@ class IdeaShapesFlowTest {
         assertTrue("linked by hand", model.book.isLinked(ShapesFixture.barrel.id, ShapesFixture.tomatoes.id))
         compose.onNode(hasText(s(R.string.undo_action))).performClick()
         compose.waitUntil(5_000) { !model.book.isLinked(ShapesFixture.barrel.id, ShapesFixture.tomatoes.id) }
+    }
+
+    @Test fun swipingAwayALinkUnlinksThatOneWithUndoAndTheNextRowStillSwipes() {
+        // F2: the link rows are keyed by idea, so after one is unlinked the next row is not left swiped off
+        // with the first one's action; each unlink says so, with Undo, as a link from the echoes does
+        val barrel = ShapesFixture.barrel.copy(links = listOf(ShapesFixture.shed.id, ShapesFixture.train.id))
+        val model = IdeasModel.open(IdeasFixture.store(compose.activity.cacheDir,
+            ideas = ShapesFixture.notes.map { if (it.id == barrel.id) it.copy(links = barrel.links) else it }, folderList = ShapesFixture.folders))
+        compose.setContent { SortaTheme { WindowShapeHost { IdeasView(model, start = IdeasStart(editing = barrel.id), undoStays = true) } } }
+        compose.waitForIdle()
+        fun row(title: String) = compose.onNode(hasText(title, substring = true) and hasClickAction() and hasAnyAncestor(hasTestTag(EDITOR_TAG)))
+        row("Paint the shed green").performScrollTo().performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { !model.book.isLinked(barrel.id, ShapesFixture.shed.id) }
+        waitForText(s(R.string.editor_unlinked, "Paint the shed green"))
+        assertTrue("the other link stays", model.book.isLinked(barrel.id, ShapesFixture.train.id))
+        row("Book the train to the coast").performScrollTo().performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { !model.book.isLinked(barrel.id, ShapesFixture.train.id) }
+        waitForText(s(R.string.editor_unlinked, "Book the train to the coast"))
+        compose.onNode(hasText(s(R.string.undo_action))).performClick()
+        compose.waitUntil(5_000) { model.book.isLinked(barrel.id, ShapesFixture.train.id) }
+        assertEquals("back on the idea that held it", listOf(ShapesFixture.train.id), model.book.note(barrel.id)!!.links)
     }
 
     @Test fun collideWithMakesAnIdeaInToSortLinkedToBothAndCancelLeavesNothing() {

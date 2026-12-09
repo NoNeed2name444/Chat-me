@@ -52,7 +52,7 @@ data class MapPeekContent(
 )
 
 /** A body's options (GraphPeek.menu), as far as Android does them. */
-enum class MapMenuItem { OPEN, RENAME, MOVE, SPLIT, JOIN, COLLIDE, DELETE }
+enum class MapMenuItem { OPEN, RENAME, LINK, MOVE, ADD_HERE, SPLIT, JOIN, COLLIDE, DELETE }
 
 /** The card's and the options' words, from strings.xml (MapPanels' mapPeekWords). */
 class MapPeekWords(
@@ -77,6 +77,9 @@ class MapPeekWords(
     val split: String,
     val joinWith: String,
     val collideWith: String,
+    /** An idea's Link to… and a folder's or the home's Add idea here (GraphPeek.menu). */
+    val linkTo: String,
+    val addIdeaHere: String,
     /** Each theme's word for a role, keyed "theme:role" ("space:gasGiant", "neurons:0"). */
     val roles: Map<String, String>,
     val ideas: (Int) -> String,
@@ -90,7 +93,9 @@ class MapPeekWords(
     fun item(item: MapMenuItem): String = when (item) {
         MapMenuItem.OPEN -> open
         MapMenuItem.RENAME -> rename
+        MapMenuItem.LINK -> linkTo
         MapMenuItem.MOVE -> moveToFolder
+        MapMenuItem.ADD_HERE -> addIdeaHere
         MapMenuItem.SPLIT -> split
         MapMenuItem.JOIN -> joinWith
         MapMenuItem.COLLIDE -> collideWith
@@ -180,13 +185,14 @@ object MapPeek {
     }
 
     /**
-     * The options held on a body, in order (menu, :355-359), minus what Android has no sheet or
-     * action for: Link to… (the editor's link picker is its own) and Add note here (ideas are added
-     * in Sort). An idea's Split…, Join with… and Collide with… (S06c) come before Delete, as iOS's.
+     * The options held on a body, in order, as iOS's (GraphTouchModel.swift:355-361): the home's Open
+     * and Add idea here; a folder's Open, Rename, Add idea here and Delete; an idea's Open, Rename,
+     * Link to…, Choose folder, then Split…, Join with… and Collide with… (S06c) before Delete.
      */
     fun menu(folder: Boolean, home: Boolean): List<MapMenuItem> = when {
-        home -> listOf(MapMenuItem.OPEN)
-        folder -> listOf(MapMenuItem.OPEN, MapMenuItem.RENAME, MapMenuItem.DELETE)
-        else -> listOf(MapMenuItem.OPEN, MapMenuItem.RENAME, MapMenuItem.MOVE, MapMenuItem.SPLIT, MapMenuItem.JOIN, MapMenuItem.COLLIDE, MapMenuItem.DELETE)
+        home -> listOf(MapMenuItem.OPEN, MapMenuItem.ADD_HERE)
+        folder -> listOf(MapMenuItem.OPEN, MapMenuItem.RENAME, MapMenuItem.ADD_HERE, MapMenuItem.DELETE)
+        else -> listOf(MapMenuItem.OPEN, MapMenuItem.RENAME, MapMenuItem.LINK, MapMenuItem.MOVE, MapMenuItem.SPLIT, MapMenuItem.JOIN,
+            MapMenuItem.COLLIDE, MapMenuItem.DELETE)
     }
 }

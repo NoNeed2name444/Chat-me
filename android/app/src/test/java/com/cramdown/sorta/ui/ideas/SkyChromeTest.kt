@@ -2,6 +2,7 @@ package com.cramdown.sorta.ui.ideas
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -238,6 +239,41 @@ class SkyChromeTest {
         assertEquals("Bike paths map https://www.example.org/paths", saved.title)
         assertEquals("example.org", saved.sharedFrom)
         assertEquals("in To sort", null, saved.folderId)
+    }
+
+    // a share still waiting in the sheet outlives a turn of the phone (the activity rebuilt)
+    @Test fun aWaitingShareOutlivesATurn() {
+        IdeaStore(run.store).replaceIdeas(emptyList(), emptyList())
+        val intent = Intent(run.context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "Night ride route").putExtra(MainActivity.STORE_DIR, run.store.path)
+        shared = ActivityScenario.launch(intent)
+        run.until { shown(SkyTags.SHARE_SHEET) }
+        shared!!.recreate()
+        compose.waitForIdle()
+        run.until { shown(SkyTags.SHARE_SHEET) }
+        node(SkyTags.SHARE_SAVE).performClick()
+        run.until { !shown(SkyTags.SHARE_SHEET) }
+        run.until { IdeaStore(run.store).notes.any { it.title == "Night ride route" } }
+        assertEquals(listOf("Night ride route"), IdeaStore(run.store).notes.map { it.title })
+    }
+
+    // Sorta's own link, as on iOS: sorta://share?text=...&from=... opens the same sheet
+    @Test fun aSortaShareLinkOpensTheShareSheet() {
+        IdeaStore(run.store).replaceIdeas(emptyList(), emptyList())
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("sorta://share?text=Night%20ride%20route&from=Notes"),
+            run.context, MainActivity::class.java).putExtra(MainActivity.STORE_DIR, run.store.path)
+        shared = ActivityScenario.launch(intent)
+        run.until { shown(SkyTags.SHARE_SHEET) }
+        assertEquals(s(R.string.shared_from_spoken, "Notes"), spoken(SkyTags.SHARED_FROM))
+        node(SkyTags.SHARE_SAVE).performClick()
+        run.until { !shown(SkyTags.SHARE_SHEET) }
+        run.until { IdeaStore(run.store).notes.any { it.title == "Night ride route" } }
+        val saved = IdeaStore(run.store).notes.single()
+        assertEquals("Notes", saved.sharedFrom)
+        assertEquals("in To sort", null, saved.folderId)
+        // any other sorta:// link opens Sorta with no sheet
+        assertEquals(null, MainActivity.shareLink(Uri.parse("sorta://open")))
+        assertEquals(null, MainActivity.shareLink(Uri.parse("sorta://share?text=%20")))
     }
 
     // A7: Cancel keeps nothing

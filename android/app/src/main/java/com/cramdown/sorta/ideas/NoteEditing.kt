@@ -9,6 +9,9 @@ import com.cramdown.sorta.data.Note
 object NoteEditing {
     const val READ_KEY = "notesReadAsMarkdown"
 
+    /** The title as the editor saves it: spaces and line breaks trimmed from its ends, as iOS's commit. */
+    fun storedTitle(typed: String): String = typed.trim()
+
     /** Whatever has been typed after an unclosed `[[` at the end of the text. */
     fun openFragment(text: String): String? {
         val start = text.lastIndexOf("[[")

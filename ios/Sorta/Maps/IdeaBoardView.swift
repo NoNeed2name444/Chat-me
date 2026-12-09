@@ -56,6 +56,10 @@ struct IdeaBoardView: View {
     /// The card being dragged, and how far, in screen points.
     @State private var dragged: UUID?
     @State private var dragOffset: CGSize = .zero
+    /// A card drag in progress. It goes back to false however the drag
+    /// stops, a cancel too (a sheet or a system gesture taking it), when
+    /// onEnded never runs: then the card is let down where it was.
+    @GestureState private var dragLive: Bool = false
     /// With Connect on, a tap picks a card instead of opening it.
     @State private var connecting = false
     /// The card a connection starts from, waiting for a second.
@@ -103,11 +107,13 @@ struct IdeaBoardView: View {
     /// item 5).
     private var cardWidth: CGFloat { IdeaBoardStill.card(titleWidth: still?.titleWidth ?? titleWidth).width }
 
-    /// The tool cluster's box: three targets and their spacing, in the
-    /// gutter (IdeaToolCluster, IdeaToolsPlacement).
+    /// The tool cluster's box, in the gutter (IdeaToolCluster,
+    /// IdeaToolsPlacement): Look, Connect and Recentre, and Collide where it
+    /// shows.
     private var tools: IdeaBoardFit.Tools {
         IdeaBoardFit.Tools(width: Double(WardControlSize.target + 2 * WardSpace.gutter),
-                           height: Double(3 * WardControlSize.target + 2 * WardSpace.l + 2 * WardSpace.gutter),
+                           height: IdeaBoardFit.columnHeight(count: shapes == nil ? 3 : 4, target: Double(WardControlSize.target),
+                                                             spacing: Double(WardSpace.l), gutter: Double(WardSpace.gutter)),
                            centred: span == .broad)
     }
 
@@ -183,6 +189,12 @@ struct IdeaBoardView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: source)
+        .onChange(of: dragLive) { _, live in
+            if !live, dragged != nil {
+                dragged = nil
+                dragOffset = .zero
+            }
+        }
         .sheet(item: $adding) { spot in
             NameSheet(title: "New idea", prompt: "The idea", initial: "", confirm: "Add") { text in
                 _ = notes.create(title: text, kind: .idea, at: (x: spot.x, y: spot.y))
@@ -484,7 +496,8 @@ struct IdeaBoardView: View {
             shapes.link(id, notes: notes, filing: filing)
         } else if let from = source {
             if from != id {
-                if notes.isLinked(from, id) { notes.unlink(from, id) } else { notes.link(from, id) }
+                // a [[Title]] line is parted too, not doubled by a hand-made link
+                if notes.isConnected(from, id) { notes.disconnect(from, id) } else { notes.link(from, id) }
             }
             source = nil
         } else if connecting {
@@ -633,6 +646,7 @@ struct IdeaBoardView: View {
     /// the board's own space, so it is right at any zoom.
     private func cardDrag(_ note: Note) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named(Self.space))
+            .updating($dragLive) { _, live, _ in live = true }
             .onChanged { value in
                 peek = nil
                 dragged = note.id

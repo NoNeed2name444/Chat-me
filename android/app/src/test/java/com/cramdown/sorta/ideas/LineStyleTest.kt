@@ -260,6 +260,14 @@ class LineStyleTest {
                 && IdeaBoardFit.camera(spread, card, phone, 220.0, room, sizes = spread.map { card }) == wide)
     }
 
+    @Test fun theToolsBoxIsAsTallAsItsTools() {
+        // the windows' boxes below: three tools, and four once Collide shows
+        assertEquals(208.0, IdeaBoardFit.columnHeight(3, 48.0, 16.0, 16.0), 0.0)
+        assertEquals(272.0, IdeaBoardFit.columnHeight(4, 48.0, 16.0, 16.0), 0.0)
+        assertEquals(256.0, IdeaBoardFit.columnHeight(4, 44.0, 16.0, 16.0), 0.0)
+        assertEquals(32.0, IdeaBoardFit.columnHeight(0, 48.0, 16.0, 16.0), 0.0)
+    }
+
     /**
      * S05m item 1: the first view on four windows and the two panes, on the stacked fixture's spread
      * and on four cards apart. The box fills at least 85 % of the room (16 in from each edge, below
@@ -275,7 +283,10 @@ class LineStyleTest {
             Window("Android tablet's map pane", IdeaBoardFit.Size(768.0, 800.0), 0.0, 56.0, IdeaBoardFit.Tools(80.0, 208.0, true), 48.0),
             Window("iPhone", IdeaBoardFit.Size(402.0, 874.0), 94.0, 60.0, IdeaBoardFit.Tools(76.0, 196.0, false), 44.0),
             Window("iPad", IdeaBoardFit.Size(1032.0, 1376.0), 20.0, 60.0, IdeaBoardFit.Tools(76.0, 196.0, false), 44.0),
-            Window("iPad's map pane", IdeaBoardFit.Size(619.0, 1300.0), 20.0, 60.0, IdeaBoardFit.Tools(76.0, 196.0, false), 44.0))
+            Window("iPad's map pane", IdeaBoardFit.Size(619.0, 1300.0), 20.0, 60.0, IdeaBoardFit.Tools(76.0, 196.0, false), 44.0),
+            // Collide makes the cluster four tools tall: Recentre keeps cards clear of all four
+            Window("Android phone, with Collide", IdeaBoardFit.Size(411.0, 914.0), 82.0, 56.0, IdeaBoardFit.Tools(80.0, 272.0, false), 48.0),
+            Window("iPhone, with Collide", IdeaBoardFit.Size(402.0, 874.0), 94.0, 60.0, IdeaBoardFit.Tools(76.0, 256.0, false), 44.0))
         // the stacked fixture as both platforms store it (IdeasFixture.stacked, MadeUpExport stacked)
         val stacked = listOf(card(1, 120.0, -40.0), card(2, 0.0, 0.0), card(3, -75.5, 210.25), card(4, 0.0, 33.0),
             card(5, 0.0, 0.0), card(6, 0.0, 0.0), card(7, 0.0, -230.0)).map { it.copy(width = 180.0) }

@@ -3,6 +3,7 @@ package com.cramdown.sorta.ui.ideas
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
@@ -59,8 +60,9 @@ import com.cramdown.sorta.map.SpaceStyle
  * IdeasModel.kt:42-58). Made from ideas alone (the maps' previews), it keeps them in memory.
  *
  * Two failures, each said once through [notice]:
- *  - the store's file was there and couldn't be read: IdeaStore keeps it and refuses every save
- *    (S04), so nothing read is ever written over. Capture still works, in memory only, and no
+ *  - the store's file was there and couldn't be read: IdeaStore copies it aside and starts empty,
+ *    and new ideas save as usual, as on iOS. Only if no copy could be made does it refuse every
+ *    save, so nothing read is ever written over; capture still works, in memory only, and no
  *    words claim a change was kept;
  *  - a save didn't land: memory goes back to what is on disk, as Stethoscore's did.
  */
@@ -70,7 +72,11 @@ class IdeasModel private constructor(notes: List<Note>, folders: List<NoteFolder
     private var revision by mutableIntStateOf(0)
     var error by mutableStateOf<String?>(null)
     /** What the screen says once, then clears. */
-    var notice by mutableStateOf(if (store?.loadFailed == true) IdeasNotice.UNREADABLE else null)
+    var notice by mutableStateOf(when {
+        store?.loadFailed == true -> IdeasNotice.UNREADABLE_HELD
+        store?.unread == true -> IdeasNotice.UNREADABLE
+        else -> null
+    })
     private var held: IdeaBook = make(notes, folders)
 
     private fun make(notes: List<Note>, folders: List<NoteFolder>) = IdeaBook(notes, folders, onChange = ::persist)
@@ -98,7 +104,7 @@ class IdeasModel private constructor(notes: List<Note>, folders: List<NoteFolder
      */
     val version: Int get() = revision
 
-    /** Whether the store's file couldn't be read, so nothing is saved for now. */
+    /** Whether the store's file couldn't be read and no copy could be put aside, so nothing is saved for now. */
     val unreadable: Boolean get() = store?.loadFailed == true
 
     /**
@@ -125,11 +131,29 @@ class IdeasModel private constructor(notes: List<Note>, folders: List<NoteFolder
     companion object {
         /** The model on [store], opened at launch with what it read. */
         fun open(store: IdeaStore): IdeasModel = IdeasModel(store.notes, store.folders, store)
+
+        private var sharedModel: IdeasModel? = null
+
+        /**
+         * The one model on [store] for the whole process (IdeaStore.shared): every window shows the
+         * same ideas, and a change in one is a change in all, so none saves an older list.
+         */
+        fun shared(store: IdeaStore): IdeasModel =
+            sharedModel?.takeIf { it.store === store } ?: open(store).also { sharedModel = it }
+
+        /** Forgets the shared model, as a new process would. For the tests' relaunch. */
+        @VisibleForTesting internal fun forgetShared() { sharedModel = null }
     }
 }
 
 /** What the screen says once about the store. */
-enum class IdeasNotice { UNREADABLE, NOT_SAVED }
+enum class IdeasNotice {
+    /** The file didn't open: a copy is aside, and new ideas save. */
+    UNREADABLE,
+    /** The file didn't open and no copy could be made: nothing saves for now. */
+    UNREADABLE_HELD,
+    NOT_SAVED,
+}
 
 /** How an import ended. */
 sealed class ImportOutcome {

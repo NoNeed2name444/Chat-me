@@ -335,6 +335,11 @@ let fitWindows: [FitWindow] = [
               tools: IdeaBoardFit.Tools(width: 76, height: 196, centred: false), target: 44),
     FitWindow(name: "iPad's map pane", view: CGSize(width: 619, height: 1300), hidden: 20, top: 60,
               tools: IdeaBoardFit.Tools(width: 76, height: 196, centred: false), target: 44),
+    // Collide makes the cluster four tools tall: Recentre keeps cards clear of all four
+    FitWindow(name: "Android phone, with Collide", view: CGSize(width: 411, height: 914), hidden: 82, top: 56,
+              tools: IdeaBoardFit.Tools(width: 80, height: 272, centred: false), target: 48),
+    FitWindow(name: "iPhone, with Collide", view: CGSize(width: 402, height: 874), hidden: 94, top: 60,
+              tools: IdeaBoardFit.Tools(width: 76, height: 256, centred: false), target: 44),
 ]
 func fitCard(_ n: Int, _ x: Double, _ y: Double, w: Double = 150) -> IdeaBoardSpread.Card {
     IdeaBoardSpread.Card(id: UUID(uuidString: String(format: "00000000-0000-0000-0001-%012d", n))!,
@@ -346,6 +351,12 @@ let fitStacked: [IdeaBoardSpread.Card] = [fitCard(1, 120, -40, w: 180), fitCard(
                                           fitCard(7, 0, -230, w: 180)]
 let fitFour: [IdeaBoardSpread.Card] = [fitCard(1, -330, -120), fitCard(2, 360, 40), fitCard(3, 10, 300), fitCard(4, -40, -260)]
 let fitLeastCard = CGSize(width: 150, height: 88)
+// the windows' boxes above: three tools, and four once Collide shows
+check("L6 the tools' box is as tall as its tools",
+      IdeaBoardFit.columnHeight(count: 3, target: 48, spacing: 16, gutter: 16) == 208
+      && IdeaBoardFit.columnHeight(count: 4, target: 48, spacing: 16, gutter: 16) == 272
+      && IdeaBoardFit.columnHeight(count: 4, target: 44, spacing: 16, gutter: 16) == 256
+      && IdeaBoardFit.columnHeight(count: 0, target: 48, spacing: 16, gutter: 16) == 32)
 for w in fitWindows {
     for (name, cards) in [("stacked", fitStacked), ("four apart", fitFour)] {
         let at = IdeaBoardSpread.places(cards)

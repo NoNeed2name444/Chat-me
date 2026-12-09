@@ -17,6 +17,7 @@ import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.cramdown.sorta.MainActivity
+import com.cramdown.sorta.data.IdeaStore
 import java.io.File
 import java.util.UUID
 
@@ -39,10 +40,15 @@ class SortaRun(private val compose: ComposeTestRule) {
         return this
     }
 
-    /** Closes Sorta and opens it again on the same store. */
+    /**
+     * Closes Sorta and opens it again on the same store, read from disk as a new process reads it:
+     * the process-wide store and model (IdeaStore.shared, IdeasModel.shared) are forgotten first.
+     */
     fun relaunch(import: File? = null): SortaRun {
         scenario?.close()
         compose.waitForIdle()
+        IdeaStore.forgetShared()
+        IdeasModel.forgetShared()
         return launch(import)
     }
 

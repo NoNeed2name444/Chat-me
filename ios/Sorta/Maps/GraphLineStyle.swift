@@ -376,6 +376,12 @@ nonisolated enum IdeaBoardFit {
         var centred: Bool
     }
 
+    /// A column of `count` round tools `target` tall, `spacing` apart, with
+    /// `gutter` round it: the box's height.
+    static func columnHeight(count: Int, target: Double, spacing: Double, gutter: Double) -> Double {
+        Double(count) * target + Double(max(count - 1, 0)) * spacing + 2 * gutter
+    }
+
     /// The rectangle `tools` take in the board's own view, in points.
     static func toolsRect(view: CGSize, hidden: Double, tools: Tools) -> CGRect {
         let seen: Double = max(Double(view.height) - hidden, 0)

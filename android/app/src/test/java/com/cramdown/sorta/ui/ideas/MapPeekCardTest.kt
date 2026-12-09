@@ -252,6 +252,24 @@ class MapPeekCardTest {
         run.until { stored().firstOrNull { it.id == gate.id }?.folderId == garden.id }
     }
 
+    // Link to…, as iOS's map offers it (GraphTouchModel.swift:359): the editor's chooser, a tick linking the two in the store
+    @Test fun itsLinkToLinksTheIdeaThroughTheChooser() {
+        IdeasSettings(run.context).setLook(MapLook.SPACE)
+        IdeaStore(run.store).replaceIdeas(listOf(gate, IdeasFixture.brushes), listOf(garden))
+        run.launch()
+        compose.onNode(hasTestTag(SortaMode.MAP.identifier)).performClick()
+        run.until { tapper() != null && shown(MapPanelTags.HINT) }
+        tapBody(gate.id)
+        cardFor(gate.title)
+        option(words.linkTo)
+        val row = hasContentDescription(IdeasFixture.brushes.title) and hasAnyAncestor(hasTestTag(LINK_PICKER_TAG))
+        run.until { compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(row).performClick()
+        compose.onNode(hasText(s(R.string.ward_done)) and hasAnyAncestor(hasTestTag(LINK_PICKER_TAG))).performClick()
+        run.until { !shown(LINK_PICKER_TAG) }
+        run.until { stored().firstOrNull { it.id == gate.id }?.links == listOf(IdeasFixture.brushes.id) }
+    }
+
     @Test fun aTapOnEmptySpaceLetsTheCardGo() {
         launchOnSpace()
         tapBody(gate.id)

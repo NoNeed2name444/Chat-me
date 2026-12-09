@@ -12,7 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
@@ -117,6 +119,8 @@ object MapPanelTags {
     /** The Filter tool, its empty line and the Look menu's Cell by cell row and sheet (S05i). */
     const val FILTER_TOOL = "mapFilterTool"
     const val FILTER_EMPTY = "mapFilterEmpty"
+    /** The Filter's one Folder row, where there are too many top folders to list in its menu. */
+    const val FILTER_FOLDERS = "filterFolders"
     const val LOOK_CELL_BY_CELL = "lookCellByCell"
     const val CELL_BY_CELL = "cellByCellSheet"
     /** A row of the Filter menu. */
@@ -162,6 +166,8 @@ fun mapPeekWords(res: Resources): MapPeekWords = MapPeekWords(
     split = res.getString(R.string.shape_split),
     joinWith = res.getString(R.string.shape_join),
     collideWith = res.getString(R.string.shape_collide),
+    linkTo = res.getString(R.string.map_menu_link),
+    addIdeaHere = res.getString(R.string.map_menu_add_here),
     // GraphPeek.roleWord (GraphTouchModel.swift:267-281): Space's bodies, and Neurons' roles by number
     roles = mapOf(
         "space:galaxy" to res.getString(R.string.map_role_black_hole),
@@ -460,7 +466,9 @@ internal fun Modifier.intoMargin(by: androidx.compose.ui.unit.Dp): Modifier = th
 private fun menuGlyph(item: MapMenuItem): ImageVector = when (item) {
     MapMenuItem.OPEN -> Icons.Outlined.Description
     MapMenuItem.RENAME -> Icons.Outlined.Edit
+    MapMenuItem.LINK -> Icons.Outlined.Link
     MapMenuItem.MOVE -> Icons.Outlined.Folder
+    MapMenuItem.ADD_HERE -> Icons.Outlined.Add
     MapMenuItem.SPLIT -> Icons.AutoMirrored.Outlined.CallSplit
     MapMenuItem.JOIN -> Icons.AutoMirrored.Outlined.CallMerge
     MapMenuItem.COLLIDE -> Icons.Outlined.Bolt

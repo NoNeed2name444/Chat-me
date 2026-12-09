@@ -134,7 +134,16 @@ check("T4 the first-run card's three lines", GraphPeek.coachLines == [
 check("T4 VoiceOver's actions", GraphPeek.actions(folder: false) == [
     "Open", "Show links", "Split\u{2026}", "Join with\u{2026}", "Collide with\u{2026}", "Delete"
 ])
-check("T4 a folder's VoiceOver actions", GraphPeek.actions(folder: true) == ["Open folder", "Fly in", "Delete"])
+check("T4 a folder's VoiceOver actions", GraphPeek.actions(folder: true) == [
+    "Open folder", "Fly in", "Rename", "Add idea here", "Delete"
+])
+// the home star or cell is never deleted or renamed: VoiceOver offers what its
+// held options do (menu), and no Delete that would do nothing
+check("T4 the home's VoiceOver actions", GraphPeek.actions(folder: true, home: true) == ["Open folder", "Fly in", "Add idea here"])
+check("T4 the home's VoiceOver actions offer no Delete", !GraphPeek.actions(folder: true, home: true).contains("Delete"))
+check("T4 every VoiceOver action past the first two is a held option",
+      Set(GraphPeek.actions(folder: true).dropFirst(2)).isSubset(of: Set(GraphPeek.menu(folder: true, home: false)))
+      && Set(GraphPeek.actions(folder: true, home: true).dropFirst(2)).isSubset(of: Set(GraphPeek.menu(folder: true, home: true))))
 check("T4 a note's options", GraphPeek.menu(folder: false, home: false) == [
     "Open", "Rename", "Link to\u{2026}", "Choose folder", "Split\u{2026}", "Join with\u{2026}", "Collide with\u{2026}", "Delete"
 ])

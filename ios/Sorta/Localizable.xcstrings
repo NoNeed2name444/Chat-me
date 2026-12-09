@@ -853,6 +853,18 @@
         }
       }
     },
+    "editor.unlinked %@" : {
+      "comment" : "Undo notice after Unlink in the editor; %@ is the other idea's title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlinked from “%@”."
+          }
+        }
+      }
+    },
     "editor.write" : {
       "comment" : "Ideas screens (S05), from the ux-writing pass; key editor.write",
       "extractionState" : "manual",
@@ -2329,6 +2341,30 @@
         }
       }
     },
+    "store.partlyUnreadableHeld" : {
+      "comment" : "Ideas screens: some ideas didn't open and no copy could be made, so saves wait; key store.partlyUnreadableHeld",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some saved ideas didn't open. They're kept safe on this device, so new changes won't save for now."
+          }
+        }
+      }
+    },
+    "store.saveFailed" : {
+      "comment" : "Ideas screens: a save that didn't land, as Android's store_save_failed; key store.saveFailed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That change didn't save. Try again."
+          }
+        }
+      }
+    },
     "store.unreadable" : {
       "comment" : "Ideas screens (S05), from the ux-writing pass; key store.unreadable",
       "extractionState" : "manual",
@@ -2337,6 +2373,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your saved ideas didn't open. A copy is kept safe on this device, and new ideas still save."
+          }
+        }
+      }
+    },
+    "store.unreadableHeld" : {
+      "comment" : "Ideas screens: the file didn't open and no copy could be made, as Android's store_unreadable_held; key store.unreadableHeld",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved ideas didn't open. They're kept safe on this device, so new changes won't save for now."
           }
         }
       }

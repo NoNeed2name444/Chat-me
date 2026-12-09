@@ -794,7 +794,17 @@ void main() {
         float rp_hs = sqrt(1.0 + (rp_k * rp_k - 1.0) * rp_ta2);
         rp_hq = rp_hq + rp_tu * (dot(rp_hq, rp_tu) * (1.0 / rp_hs - 1.0));
     }
-    res.rgb = res.rgb + rpFadedGlow(halo(rp_hq, rpSeen(vLight.xyz, c), vec3(0.42, 0.66, 1.0), 1.0), rp_dfF);
+    if (abs(vMark.z - 6.0) < 0.5) {
+        // a Universe moon (UniverseLooks.MOON): the moon's own grey sphere at the body's size, with no planet,
+        // no moon of its own and no air, only a faint grey glow (iOS's moonGeometry and moonGlow, the glow
+        // image times 0.32 on a plane 1.2 radii out: GraphNodeFactory.swift:222, :431, :535, :595-602, :845-849)
+        res = vec4(rpFadedBody(moonBody(n, vLight.xyz), rp_dfF) * cover, cover);
+        vec2 rp_mq = rpPlane(c, R * 1.2 * rpSwell());
+        float rp_m2 = dot(rp_mq, rp_mq);
+        res.rgb = res.rgb + rpFadedGlow(vec3(0.32) * (exp(-rp_m2 * 5.0) * max(1.0 - rp_m2, 0.0)), rp_dfF);
+    } else {
+        res.rgb = res.rgb + rpFadedGlow(halo(rp_hq, rpSeen(vLight.xyz, c), vec3(0.42, 0.66, 1.0), 1.0), rp_dfF);
+    }
     fragColor = res * rpDissolve(rp_dfF);
     // Show links: a body outside the chosen one's neighbourhood at 0.15, premultiplied (S05g)
     fragColor = fragColor * vMark.x;
@@ -1172,18 +1182,20 @@ void main() {
     vec4 res = vec4(rpFadedBody(cometNucleus(n, vLight.xyz), rp_dfF) * cover, cover);
     vec2 q = rpPlane(c, r * 1.6 * rpSwell());
     if (abs(q.x) <= 1.0 && abs(q.y) <= 1.0) res.rgb = res.rgb + rpFadedGlow(cometComa(q.x, q.y, rpSeen(vLight.xyz, c)), rp_dfF);
+    // an Oort comet rests with no tail (UniverseLooks.RESTING_COMET; iOS makes none, GraphNodeFactory.swift:258-260)
+    bool rp_tails = abs(vMark.z - 7.0) >= 0.5;
     vec3 ion = normalize(vA.xyz);
     vec2 a = rpStrip(rd, c, ion, rpAcross(ion, c));
     // S06b: the tails' length by how long the idea has waited (CometTail, vA.w); 0 is the full tail
     float rp_tl = vA.w > 0.0 ? vA.w : 1.0;
     vec2 ti = vec2(a.x / (r * 0.8), a.y / (r * 3.5 * rp_tl) - 1.0);
-    if (abs(ti.x) <= 1.0 && abs(ti.y) <= 1.0) res.rgb = res.rgb + rpFadedGlow(cometTail(ti.x, ti.y, 0.0), rp_dfF);
+    if (rp_tails && abs(ti.x) <= 1.0 && abs(ti.y) <= 1.0) res.rgb = res.rgb + rpFadedGlow(cometTail(ti.x, ti.y, 0.0), rp_dfF);
     vec3 dust = normalize(vB.xyz);
     vec3 dx = rpAcross(dust, c);
     if (dot(dx, dust - ion) < 0.0) dx = -dx;
     vec2 d = rpStrip(rd, c, dust, dx);
     vec2 td = vec2(d.x / (r * 1.5), d.y / (r * 2.975 * rp_tl) - 1.0);
-    if (abs(td.x) <= 1.0 && abs(td.y) <= 1.0) res.rgb = res.rgb + rpFadedGlow(cometDust(td.x, td.y, 0.0), rp_dfF);
+    if (rp_tails && abs(td.x) <= 1.0 && abs(td.y) <= 1.0) res.rgb = res.rgb + rpFadedGlow(cometDust(td.x, td.y, 0.0), rp_dfF);
     fragColor = res * rpDissolve(rp_dfF);
     // Show links: a body outside the chosen one's neighbourhood at 0.15, premultiplied (S05g)
     fragColor = fragColor * vMark.x;

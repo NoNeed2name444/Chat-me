@@ -127,9 +127,9 @@ const val UNLIT = 0.5f
     // and never under 150 (S05m item 5)
     val titleStyle = boardTitleStyle()
     val cardWidth = boardCardWidth()
-    // the tool cluster's box: three targets and their spacing, in the gutter (IdeaToolCluster)
+    // the tool cluster's box, in the gutter (IdeaToolCluster): Look, Connect and Recentre, and Collide where it shows
     val tools = IdeaBoardFit.Tools(WardControlSize.target + 2 * WardSpace.gutter,
-        3 * WardControlSize.target + 2 * WardSpace.l + 2 * WardSpace.gutter, currentWindowShape().isBroad)
+        IdeaBoardFit.columnHeight(if (shapes != null) 4 else 3, WardControlSize.target, WardSpace.l, WardSpace.gutter), currentWindowShape().isBroad)
 
     // held still, the picture's size, known before the first layout
     val widthDp = still?.widthDp ?: (size.width / density.density.toDouble())
@@ -183,7 +183,8 @@ const val UNLIT = 0.5f
             from == null -> open(id)
             from == id -> { source = null }
             else -> {
-                if (book.isLinked(from, id)) book.unlink(from, id) else book.link(from, id)
+                // a [[Title]] line is parted too, not doubled by a hand-made link
+                if (book.isConnected(from, id)) book.disconnect(from, id) else book.link(from, id)
                 source = null
             }
         }
@@ -244,6 +245,11 @@ const val UNLIT = 0.5f
         // idea, named; and for Open, kept as an action of its own there
         val linkWord = stringResource(R.string.echoes_board_link, shapes?.editingLine() ?: "")
         val openWord = stringResource(R.string.map_peek_open)
+        // what a tap on a card does now, as tapCard decides it, and its hold
+        val startWord = stringResource(R.string.board_start_connection)
+        val cancelWord = stringResource(R.string.sheet_cancel)
+        val connectWord = stringResource(R.string.board_connect)
+        val disconnectWord = stringResource(R.string.board_disconnect)
         // the cards, each centred on its spot and scaled with the board
         Layout(content = {
             notes.forEach { note ->
@@ -311,13 +317,13 @@ const val UNLIT = 0.5f
                                 val action = when {
                                     // S06c: like the open idea, a tap links it; Open stays an action of its own
                                     links -> linkWord
-                                    from == null -> if (connecting) "Start a connection" else "Open"
-                                    from == note.id -> "Cancel"
-                                    book.isLinked(from, note.id) -> "Disconnect"
-                                    else -> "Connect"
+                                    from == null -> if (connecting) startWord else openWord
+                                    from == note.id -> cancelWord
+                                    book.isConnected(from, note.id) -> disconnectWord
+                                    else -> connectWord
                                 }
                                 onClick(action) { tapCard(note.id); true }
-                                onLongClick("Start a connection") { source = note.id; true }
+                                onLongClick(startWord) { source = note.id; true }
                                 if (links) customActions = listOf(CustomAccessibilityAction(openWord) { open(note.id); true })
                             }))
                 }
@@ -342,7 +348,7 @@ const val UNLIT = 0.5f
             val peekWidth = IdeaBoardPeek.width(w * zoom, widthDp)
             val corner = IdeaBoardPeek.place(at.x - w * zoom / 2, at.y - h * zoom / 2, peekWidth, peekHeight,
                 IdeaBoardFit.Size(widthDp, heightDp), hiddenDp, top.value.toDouble(), tools)
-            Text(note.title.ifEmpty { "Untitled" }, style = titleStyle, color = wardColor(WardToken.ink),
+            Text(note.title.ifEmpty { stringResource(R.string.idea_untitled) }, style = titleStyle, color = wardColor(WardToken.ink),
                 modifier = Modifier.offset(corner.x.dp, corner.y.dp).width(peekWidth.dp)
                     .onSizeChanged { peekHeight = it.height / density.density.toDouble() }
                     .semantics { testTag = BOARD_PEEK_TAG }
@@ -360,7 +366,7 @@ const val UNLIT = 0.5f
             Column(Modifier.align(Alignment.Center).padding(bottom = hidden).padding(WardSpace.xl.wardDp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(WardSpace.m.wardDp)) {
                 Icon(Icons.Outlined.TouchApp, null, tint = wardColor(WardToken.inkSecondary), modifier = Modifier.size(wardGlyph(26.0)))
-                Text("Double-tap anywhere to put an idea there.", style = WardTextStyle.subheadline.textStyle(),
+                Text(stringResource(R.string.board_empty), style = WardTextStyle.subheadline.textStyle(),
                     color = wardColor(WardToken.inkSecondary), textAlign = TextAlign.Center)
             }
         }
@@ -375,9 +381,9 @@ const val UNLIT = 0.5f
                 .heightIn(min = WardControlSize.target.wardDp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(WardSpace.s.wardDp)) {
                 Icon(Icons.Outlined.Route, null, tint = wardColor(WardToken.primaryInk), modifier = Modifier.size(wardGlyph(18.0)))
-                Text(if (source == null) "Tap a card to start a connection." else "Tap another card to connect or disconnect them.",
+                Text(stringResource(if (source == null) R.string.board_hint_first else R.string.board_hint_second),
                     Modifier.weight(1f, fill = false), style = WardTextStyle.subheadline.textStyle(), color = wardColor(WardToken.ink))
-                if (source != null) WardTextButton("Cancel", { source = null }, kind = WardButtonKind.quiet, fills = false)
+                if (source != null) WardTextButton(stringResource(R.string.sheet_cancel), { source = null }, kind = WardButtonKind.quiet, fills = false)
             }
         }
 
@@ -387,20 +393,20 @@ const val UNLIT = 0.5f
         if (still == null) Box(Modifier.align(toolsSpot).padding(bottom = hidden)) {
             IdeaToolCluster {
                 IdeaBoardLookTool(settings)
-                IdeaToolButton(Icons.Outlined.Link, if (connecting) "Stop connecting" else "Connect", active = connecting) {
+                IdeaToolButton(Icons.Outlined.Link, stringResource(if (connecting) R.string.board_stop_connecting else R.string.board_connect), active = connecting) {
                     connecting = !connecting; source = null
                 }
                 // S06c: Collide, two far-apart ideas face to face
                 if (shapes != null) IdeaToolButton(Icons.Outlined.Bolt, stringResource(R.string.collide_tool),
                     modifier = Modifier.testTag(IdeaShapeTags.COLLIDE_TOOL)) { shapes.collideAny() }
                 // iOS's smallcircle.filled.circle, on every Recentre
-                IdeaToolButton(Icons.Outlined.RadioButtonChecked, "Recentre") { fitAll() }
+                IdeaToolButton(Icons.Outlined.RadioButtonChecked, stringResource(R.string.tool_recentre)) { fitAll() }
             }
         }
     }
 
     adding?.let { spot ->
-        NameSheet("New idea", "The idea", "", "Add", { adding = null }) { name -> book.create(name.trim(), kind = NoteKind.IDEA, at = spot) }
+        NameSheet(stringResource(R.string.new_idea_title), stringResource(R.string.new_idea_field), "", stringResource(R.string.new_idea_add), { adding = null }) { name -> book.create(name.trim(), kind = NoteKind.IDEA, at = spot) }
     }
 }
 
@@ -430,7 +436,7 @@ data class BoardStill(val zoom: Double, val panX: Double, val panY: Double, val 
     val folder = book.folder(note.folderId)?.name
     // the kind's word only where the board holds both kinds; the folder's name where it has one
     val caption = folder ?: if (oneKind) null else kind.label
-    val title = note.title.ifEmpty { "Untitled" }
+    val title = note.title.ifEmpty { stringResource(R.string.idea_untitled) }
     // the frost (S06a A6): deeper with each step since it was last opened; opened, it melts, at once with animations off
     val frost = frostOf(note)
     val reduce = wardReduceMotion()

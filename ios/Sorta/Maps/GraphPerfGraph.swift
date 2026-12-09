@@ -9,7 +9,9 @@ import Foundation
 
 /// The map's input: indices instead of objects, so the store adapter (or the
 /// synthetic generator) fills it once and nothing here hashes a UUID per link.
-nonisolated struct GraphPerfInput: Sendable {
+/// Equatable so the Ideas map builds again only when what the engine reads
+/// changed, not for a setting it does not use (Graph3DView.rebuildPerformance).
+nonisolated struct GraphPerfInput: Sendable, Equatable {
     var noteIDs: [UUID]
     var isPage: [Bool]
     /// Each note's folder, an index into `folderIDs`; -1 for a loose note.

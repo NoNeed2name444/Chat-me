@@ -260,6 +260,10 @@ struct GraphNodeMenuView: View {
         case "Link to\u{2026}": return "link"
         case "Choose folder": return "folder"
         case "Add idea here": return "plus"
+        // as the editor's menu (NoteEditorView) and the Collide tool
+        case "Split\u{2026}": return "scissors"
+        case "Join with\u{2026}": return "arrow.triangle.merge"
+        case "Collide with\u{2026}": return "bolt"
         case "Delete": return "trash"
         default: return "circle"
         }
@@ -327,6 +331,9 @@ struct GraphLinkLengthBar: View {
     @Binding var value: Double
     let done: () -> Void
     @State private var dragging: Double?
+    /// A finger is on the slider: only then does a new value wait for the
+    /// lift. VoiceOver's swipe up or down, which ends no edit, commits at once.
+    @State private var editing: Bool = false
 
     var body: some View {
         let shown: Double = dragging ?? value
@@ -339,7 +346,14 @@ struct GraphLinkLengthBar: View {
                 Text(GraphLinkLength.spoken(shown))
                     .wardFont(.footnote.monospacedDigit())
                     .foregroundStyle(Color.wardInkSecondary)
-                Button("Done", action: done)
+                Button("Done") {
+                    // a value still held (an edit that never ended) is kept
+                    if let held = dragging {
+                        dragging = nil
+                        commit(held)
+                    }
+                    done()
+                }
                     .buttonStyle(.wardCompact)
                     .accessibilityIdentifier("linkLengthDone")
             }
@@ -358,8 +372,9 @@ struct GraphLinkLengthBar: View {
                     Text("Shorter").wardFont(.caption2).foregroundStyle(Color.wardInkSecondary)
                 } maximumValueLabel: {
                     Text("Longer").wardFont(.caption2).foregroundStyle(Color.wardInkSecondary)
-                } onEditingChanged: { editing in
-                    if !editing, let held = dragging {
+                } onEditingChanged: { now in
+                    editing = now
+                    if !now, let held = dragging {
                         dragging = nil
                         commit(held)
                     }
@@ -382,10 +397,18 @@ struct GraphLinkLengthBar: View {
     }
 
     /// While dragging only the label follows; the map is rebuilt on lift.
+    /// A change with no finger on it (VoiceOver's adjust) is committed now.
     private var slider: Binding<Double> {
         Binding<Double>(
             get: { dragging ?? value },
-            set: { dragging = $0 }
+            set: { next in
+                if editing {
+                    dragging = next
+                } else {
+                    dragging = nil
+                    commit(next)
+                }
+            }
         )
     }
 

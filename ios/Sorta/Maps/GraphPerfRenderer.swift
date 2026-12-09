@@ -138,12 +138,13 @@ final class GraphPerfRenderer: NSObject, @preconcurrency MTKViewDelegate, GraphP
     // MARK: - The map
 
     /// Shows a newly built map: its static buffers, fresh frame slots, and
-    /// its layout from the seed. The camera is the view's to set.
-    func load(_ scene: GraphPerfScene) {
-        guard let made = GraphPerfStatics(device: device, scene: scene) else { return }
+    /// its layout from the seed. The camera is the view's to set. Returns
+    /// why it could not (the map before it is kept), nil when shown.
+    func load(_ scene: GraphPerfScene) -> GraphPerfDrawFailure? {
+        guard let made = GraphPerfStatics(device: device, scene: scene) else { return .mapBuffers }
         var fresh: [GraphPerfSlot] = []
         for _ in 0..<Self.slotCount {
-            guard let slot = GraphPerfSlot(device: device, scene: scene) else { return }
+            guard let slot = GraphPerfSlot(device: device, scene: scene) else { return .frameBuffers }
             fresh.append(slot)
         }
         self.scene = scene
@@ -155,6 +156,7 @@ final class GraphPerfRenderer: NSObject, @preconcurrency MTKViewDelegate, GraphP
         maskVersion += 1
         selected = nil
         focus = nil
+        return nil
     }
 
     /// The filter: which bodies show (nil: all).

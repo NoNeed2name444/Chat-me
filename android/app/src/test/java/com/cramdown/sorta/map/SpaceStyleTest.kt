@@ -500,6 +500,13 @@ class SpaceStyleTest {
         assertTrue("an empty galaxy has no disk", SpaceShaders.fragment(SpaceStyle.BLACK_HOLE).contains("abs(vMark.z - 5.0) < 0.5 ? 0.0 : 1.0"))
         assertTrue("a giant's ring only when ringed", SpaceShaders.fragment(SpaceStyle.GAS_GIANT).contains("rpRingedNow = abs(vMark.z - 8.0) < 0.5 ? 0.0 : rpRingedSet();")
             && SpaceShaders.gasBody.contains("#define rpRinged rpRingedNow"))
+        // the moon's own look and a resting comet with no tail (iOS's moonGeometry and Oort comets)
+        val rocky = SpaceShaders.fragment(SpaceStyle.ROCKY)
+        assertTrue("a moon is the moon's own sphere", rocky.contains("if (abs(vMark.z - ${UniverseLooks.MOON.toInt()}.0) < 0.5) {") &&
+            rocky.contains("res = vec4(rpFadedBody(moonBody(n, vLight.xyz), rp_dfF) * cover, cover);"))
+        val comet = SpaceShaders.fragment(SpaceStyle.COMET)
+        assertTrue("a resting comet has no tails", comet.contains("bool rp_tails = abs(vMark.z - ${UniverseLooks.RESTING_COMET.toInt()}.0) >= 0.5;") &&
+            comet.contains("if (rp_tails && abs(ti.x)") && comet.contains("if (rp_tails && abs(td.x)"))
     }
 
     @Test fun theSparkShaderIsIosSpark() {

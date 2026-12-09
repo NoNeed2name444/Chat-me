@@ -1148,5 +1148,20 @@ check("P17 a name outside its links dims to 0.15, as the links do",
       GraphPerfLOD.nameAlpha(body: 4, focus: 3, neighbours: nameLinks) == 0.15
       && GraphPerfLOD.nameAlpha(body: 0, focus: 3, neighbours: nameLinks) == 0.15)
 
+// the Ideas map builds Performance again only when its input changes: the
+// same notes give an equal input (a setting the engine does not read, such as
+// Reduce Motion or the looks, leaves it alone); a title, a link or the link
+// length does not
+let sameA = UUID(), sameB = UUID(), sameF = UUID()
+func smallInput(title: String = "a", linked: Bool = true, scale: Float = 1) -> GraphPerfInput {
+    GraphPerfInput.make(noteIDs: [sameA, sameB], isPage: [false, true], noteFolders: [sameF, nil],
+                        folderIDs: [sameF], folderParents: [nil], links: linked ? [(sameA, sameB)] : [],
+                        linkScale: scale, noteTitles: [title, "b"], folderNames: ["f"])
+}
+check("P18 the same notes give an equal input", smallInput() == smallInput())
+check("P18 a new title, link or link length gives a different one",
+      smallInput() != smallInput(title: "c") && smallInput() != smallInput(linked: false)
+      && smallInput() != smallInput(scale: 1.5))
+
 print(failures.isEmpty ? "ALL PASSED" : "\(failures.count) FAILED")
 exit(failures.isEmpty ? 0 : 1)

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.cramdown.sorta.R
 import com.cramdown.sorta.data.IdeaStore
+import com.cramdown.sorta.data.RecoveryCopies
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,6 +111,17 @@ class SortScreenTest {
         run.idea("Fix the gate").assertIsDisplayed()
         run.title.assertContentDescriptionEquals(p(R.plurals.sort_title_spoken, 1, 1))
         run.folderRow(p(R.plurals.folder_row_spoken, 0, "Garden", 0)).assertIsDisplayed()
+    }
+
+    @Test fun sortItLetsGoOfTheFieldSoTheKeyboardGoesUnderTheChooser() {
+        // as iOS's captureAndSort (capturing = false); Return keeps the field, Sort it does not (F2)
+        run.launch()
+        type("Fix the gate")
+        run.field.assertIsFocused()
+        run.sortIt.performClick()
+        compose.waitForIdle()
+        assertTrue("Sort it opens the chooser", run.chooserShown())
+        run.field.assertIsNotFocused()
     }
 
     @Test fun anEmptyFieldSavesNothing() {
@@ -312,6 +325,27 @@ class SortScreenTest {
         assertEquals("gone after a relaunch", 0, compose.onAllNodes(hasContentDescription("Garden, ", substring = true)).fetchSemanticsNodes().size)
     }
 
+    @Test fun aRenamedFolderSwipedAwayAsksAboutItsNewName() {
+        // the row's swipe keeps its first composition; it must still ask about the folder as it is now (F2)
+        run.launch()
+        newFolder("Garden")
+        with(run) { folderRow(p(R.plurals.folder_row_spoken, 0, "Garden", 0)).action(s(R.string.folder_rename)) }
+        val name = run.field(s(R.string.name_field))
+        name.performTextClearance()
+        name.performTextInput("Yard")
+        compose.onNodeWithText(s(R.string.name_rename)).performClick()
+        compose.waitForIdle()
+        val yard = p(R.plurals.folder_row_spoken, 0, "Yard", 0)
+        run.until { compose.onAllNodes(hasContentDescription(yard) and hasAnyAncestor(hasTestTag(IdeasTags.SCREEN))).fetchSemanticsNodes().isNotEmpty() }
+        run.folderRow(yard).performTouchInput { swipeLeft() }
+        run.until { run.shows(s(R.string.folder_delete_title, "Yard")) }
+        assertFalse("not the old name", run.shows(s(R.string.folder_delete_title, "Garden")))
+        compose.onNodeWithText(s(R.string.sheet_cancel)).performClick()
+        compose.waitForIdle()
+        run.until { !run.shows(s(R.string.folder_delete_title, "Yard")) }
+        run.folderRow(yard).assertIsDisplayed()
+    }
+
     @Test fun anIdeaSwipedAwayIsDeletedAndUndoBringsItBack() {
         run.launch()
         capture("Fix the gate")
@@ -458,14 +492,19 @@ class SortScreenTest {
 
     // ---- the store's file, unread ----
 
-    @Test fun aStoreFileItCantReadIsKeptSaidOnceAndCaptureStillWorks() {
+    @Test fun aStoreFileItCantReadIsCopiedAsideSaidOnceAndNewIdeasSave() {
         val file = File(run.store, IdeaStore.FILE_NAME)
         file.writeText("{ not the ideas")
         run.launch()
         run.until { run.banner()?.contains(s(R.string.store_unreadable)) == true }
         capture("Fix the gate")
         run.idea("Fix the gate").assertIsDisplayed()
-        assertEquals("the file is kept as it was", "{ not the ideas", file.readText())
-        assertFalse("nothing says the change was kept", run.shows(s(R.string.store_save_failed)))
+        val copies = RecoveryCopies.copies(run.store, IdeaStore.UNREADABLE_COPY)
+        assertEquals("one copy aside", 1, copies.size)
+        assertEquals("the copy holds the file as it was", "{ not the ideas", copies.single().readText())
+        run.until { IdeaStore(run.store).notes.any { it.title == "Fix the gate" } }
+        assertFalse("nothing says the change didn't save", run.shows(s(R.string.store_save_failed)))
+        run.relaunch()
+        run.idea("Fix the gate").assertIsDisplayed()
     }
 }

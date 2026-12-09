@@ -119,9 +119,9 @@ class MapPanelsTouchTargetTest {
             compose.waitForIdle()
             val what = "the options at font scale $s"
             val rows = measure(MapPanelTags.MENU, what)
-            // S06c: an idea's Split…, Join with… and Collide with… come before Delete
-            check("$what: Rename, Choose folder, Split…, Join with…, Collide with… and Delete, in order",
-                rows == listOf(words.rename, words.moveToFolder, words.split, words.joinWith, words.collideWith, words.delete), rows.joinToString(" | "))
+            // S06c: an idea's Split…, Join with… and Collide with… come before Delete; Link to… after Rename, as iOS's
+            check("$what: Rename, Link to…, Choose folder, Split…, Join with…, Collide with… and Delete, in order",
+                rows == listOf(words.rename, words.linkTo, words.moveToFolder, words.split, words.joinWith, words.collideWith, words.delete), rows.joinToString(" | "))
         }
     }
 

@@ -738,9 +738,10 @@ class GlMapRenderer(
         if (lively && linkGrowth.links == tree.edgeCount) it.growth = SpaceLinkGrowth(tree, links, linkGrowth)
         val plan = uplan ?: return@also
         it.homes = live
-        it.radii = FloatArray(tree.nodeCount) { k -> UniverseBeams.shaderRadius(plan.bodies[tree.order[k]]) }
-        it.reaches = FloatArray(tree.nodeCount) { k -> UniverseBeams.reach(plan.bodies[tree.order[k]]) }
-        it.looks = FloatArray(tree.nodeCount) { k -> UniverseLooks.of(plan.bodies[tree.order[k]]) }
+        // a folder look drawn in place of the role's style (MapScene.universe's codes)
+        it.radii = FloatArray(tree.nodeCount) { k -> UniverseBeams.shaderRadius(plan.bodies[tree.order[k]], restyleAt(plan, k)) }
+        it.reaches = FloatArray(tree.nodeCount) { k -> UniverseBeams.reach(plan.bodies[tree.order[k]], restyleAt(plan, k)) }
+        it.looks = FloatArray(tree.nodeCount) { k -> UniverseLooks.of(plan.bodies[tree.order[k]], restyleAt(plan, k)) }
         it.linkKinds = UniverseBeams.kinds(plan, chunkOf)
         skyPlan?.let { s -> it.tails = FloatArray(tree.nodeCount) { k -> s.tails.getOrElse(tree.order[k]) { 0f } } }
     } else null
@@ -984,12 +985,12 @@ class GlMapRenderer(
                 val body = plan?.bodies?.getOrNull(i)
                 DepartureBody(
                     place,
-                    radius = body?.let { UniverseBeams.radius(it) } ?: (nodeRadius * SpaceStyle.of(code.coerceIn(0, 5)).bodyScale),
-                    shader = body?.let { UniverseBeams.shaderRadius(it) } ?: nodeRadius,
-                    reach = body?.let { UniverseBeams.reach(it) } ?: nodeRadius,
+                    radius = body?.let { UniverseBeams.radius(it, restyleAt(plan, k)) } ?: (nodeRadius * SpaceStyle.of(code.coerceIn(0, 5)).bodyScale),
+                    shader = body?.let { UniverseBeams.shaderRadius(it, restyleAt(plan, k)) } ?: nodeRadius,
+                    reach = body?.let { UniverseBeams.reach(it, restyleAt(plan, k)) } ?: nodeRadius,
                     pop = if (k == marked) pop else 1f,
                     kind = body?.let { MapDeath.kind(it.role, it.count) } ?: MapDeath.kind(code),
-                    count = body?.count ?: 0, code = code, look = body?.let { UniverseLooks.of(it) } ?: 0f,
+                    count = body?.count ?: 0, code = code, look = body?.let { UniverseLooks.of(it, restyleAt(plan, k)) } ?: 0f,
                 )
             }
         }
@@ -1493,6 +1494,13 @@ class GlMapRenderer(
         }
         if (record != recordPublished) { recordPublished = record; onDrawn?.invoke(record) }
         finished++
+    }
+
+    /** The Universe: the folder look node [k] (chunk order) is drawn in, or null where it is drawn as its role. */
+    private fun restyleAt(plan: UniversePlan?, k: Int): SpaceStyle? {
+        val body = plan?.bodies?.getOrNull(tree.order[k]) ?: return null
+        val drawn = SpaceStyle.entries.firstOrNull { it.code == tree.groups[k].toInt() } ?: return null
+        return UniverseBeams.restyled(body.role, drawn)
     }
 
     /** The chosen body as drawn: its scene index, −1 for none. */

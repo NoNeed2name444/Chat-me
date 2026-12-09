@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.cramdown.sorta.ideas.GraphTheme
 import com.cramdown.sorta.ideas.IdeaBook
+import com.cramdown.sorta.ideas.rawValue
 import com.cramdown.sorta.ideas.NoteFolder
 import com.cramdown.sorta.map.MapFilter
 import com.cramdown.sorta.map.NeuronState
@@ -36,6 +37,7 @@ import com.cramdown.sorta.ui.SortaTheme
 import com.cramdown.sorta.ui.ward.WardControlSize
 import com.cramdown.sorta.ui.ward.WindowShapeHost
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -174,5 +176,37 @@ class MapLookCellsTest {
         compose.onNode(hasTestTag(MapPanelTags.filterRow(MapFilter.All))).performClick()
         compose.waitForIdle()
         assertEquals(MapFilter.All, picked)
+    }
+
+    // Look's legend item: not under one Space style, whose map has none of the Universe's bodies (iOS GraphNodeStyles.swift:167)
+    @Test fun theLegendIsOfferedOnlyWhereItTellsWhatIsOnShow() {
+        assertTrue("the Universe", legendOffered(GraphTheme.SPACE, com.cramdown.sorta.ideas.GraphStyleChoice.AUTO))
+        assertFalse("one style", legendOffered(GraphTheme.SPACE, com.cramdown.sorta.map.SpaceStyle.SUN.rawValue))
+        assertTrue("Neurons", legendOffered(GraphTheme.NEURONS, com.cramdown.sorta.map.SpaceStyle.SUN.rawValue))
+        assertTrue("Performance", legendOffered(GraphTheme.PERFORMANCE, com.cramdown.sorta.map.SpaceStyle.SUN.rawValue))
+    }
+
+    // a large library: the Filter keeps to one Folder row, whose own list holds every top folder (iOS's Folder picker)
+    @Test fun manyFoldersSitBehindOneFolderRow() {
+        var picked: MapFilter = MapFilter.All
+        val folders = (1..FILTER_INLINE_FOLDERS + 2).map { "f$it" to "Folder $it" }
+        compose.setContent {
+            host {
+                var filter by remember { mutableStateOf<MapFilter>(MapFilter.All) }
+                MapFilterTool(filter, folders) { filter = it; picked = it }
+            }
+        }
+        compose.onNode(hasTestTag(MapPanelTags.FILTER_TOOL)).performClick()
+        compose.waitForIdle()
+        val rows = folders.map { MapPanelTags.filterRow(MapFilter.Folder(it.first)) }
+        assertTrue("no folder listed in the menu itself", rows.all { compose.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isEmpty() })
+        assertTrue("the Folder row is a 48 dp target", tall(MapPanelTags.FILTER_FOLDERS) >= WardControlSize.target - 0.5)
+        compose.onNode(hasTestTag(MapPanelTags.FILTER_FOLDERS)).performClick()
+        compose.waitForIdle()
+        assertEquals("its list holds every one", rows.size, rows.count { compose.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isNotEmpty() })
+        compose.onNode(hasTestTag(rows.last())).performClick()
+        compose.waitForIdle()
+        assertEquals(MapFilter.Folder(folders.last().first), picked)
+        assertTrue("both menus close", compose.onAllNodes(hasTestTag(MapPanelTags.FILTER_FOLDERS)).fetchSemanticsNodes().isEmpty())
     }
 }

@@ -148,12 +148,12 @@ class MapPeekTest {
         assertNull(MapPeek.roleWord("performance", "", words))
     }
 
-    @Test fun theOptionsAreAndroidsShareOfIOSs() {
+    @Test fun theOptionsAreIOSs() {
         fun labels(folder: Boolean, home: Boolean) = MapPeek.menu(folder, home).map(words::item)
-        // S06c: an idea's Split…, Join with… and Collide with…, before Delete, as iOS's
-        assertEquals(listOf("Open", "Rename", "Choose folder", "Split…", "Join with…", "Collide with…", "Delete"), labels(folder = false, home = false))
-        assertEquals(listOf("Open", "Rename", "Delete"), labels(folder = true, home = false))
-        assertEquals(listOf("Open"), labels(folder = false, home = true))
+        // iOS's GraphPeek.menu, item for item: Link to… and Add idea here included (S06c: Split…, Join with… and Collide with… before Delete)
+        assertEquals(listOf("Open", "Rename", "Link to…", "Choose folder", "Split…", "Join with…", "Collide with…", "Delete"), labels(folder = false, home = false))
+        assertEquals(listOf("Open", "Rename", "Add idea here", "Delete"), labels(folder = true, home = false))
+        assertEquals(listOf("Open", "Add idea here"), labels(folder = false, home = true))
     }
 
     @Test fun everyIdeaOffersShowLinksAndNoFolderOrHomeDoes() {

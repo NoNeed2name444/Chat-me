@@ -196,6 +196,9 @@ fun perfDemoTitle(size: Int): String = "Demo: ${grouped(size)} ideas"
     var renaming by remember { mutableStateOf<MapBody?>(null) }
     var deletingFolder by remember { mutableStateOf<NoteFolder?>(null) }
     var addingFolder by remember { mutableStateOf(false) }
+    // Link to…'s idea, and Add idea here's folder or home
+    var linkingFrom by remember { mutableStateOf<String?>(null) }
+    var addingInto by remember { mutableStateOf<MapBody?>(null) }
     // each idea's role on the map as built, for a body chosen from a chip
     var roles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     // Neurons: the cells opened on the map, outermost first (Fly in opens one, as iOS's flying in
@@ -283,7 +286,9 @@ fun perfDemoTitle(size: Int): String = "Demo: ${grouped(size)} ideas"
         when (item) {
             MapMenuItem.OPEN -> openBody(body)
             MapMenuItem.RENAME -> renaming = body
+            MapMenuItem.LINK -> note?.let { linkingFrom = it.id }
             MapMenuItem.MOVE -> note?.let { choose(it.id) }
+            MapMenuItem.ADD_HERE -> if (body.kind != ThemeBodyKind.NOTE) addingInto = body
             MapMenuItem.SPLIT -> note?.let { shapes?.askSplit(it.id) }
             MapMenuItem.JOIN -> note?.let { shapes?.askJoin(it.id) }
             MapMenuItem.COLLIDE -> note?.let { shapes?.askCollide(it.id) }
@@ -414,7 +419,7 @@ fun perfDemoTitle(size: Int): String = "Demo: ${grouped(size)} ideas"
                     if (shapes != null && demo == null) IdeaToolButton(Icons.Outlined.Bolt, stringResource(R.string.collide_tool),
                         modifier = Modifier.testTag(IdeaShapeTags.COLLIDE_TOOL)) { shapes.collideAny() }
                     // iOS's smallcircle.filled.circle, on every Recentre
-                    IdeaToolButton(Icons.Outlined.RadioButtonChecked, "Recentre") { recenter++ }
+                    IdeaToolButton(Icons.Outlined.RadioButtonChecked, stringResource(R.string.tool_recentre)) { recenter++ }
                 }
             }
         }
@@ -432,6 +437,18 @@ fun perfDemoTitle(size: Int): String = "Demo: ${grouped(size)} ideas"
                 stringResource(R.string.name_rename), onDismiss = { renaming = null }, overMap = shown) { book.renameFolder(folder.id, it) }
             else -> renaming = null
         }
+    }
+    // Link to…: the editor's chooser, each tick joining or parting at once (iOS's GraphNotePicker)
+    linkingFrom?.let { id ->
+        if (book.note(id) == null) linkingFrom = null
+        else LinkPicker(book, version, id, overMap = shown) { linkingFrom = null }
+    }
+    // Add idea here: the board's naming sheet, the idea filed in that folder, or in To sort from the home (Graph3DView.swift:234-238)
+    addingInto?.let { body ->
+        val folder = book.folders.firstOrNull { body.kind == ThemeBodyKind.FOLDER && it.id.equals(body.id, ignoreCase = true) }
+        if (body.kind == ThemeBodyKind.FOLDER && folder == null) addingInto = null
+        else NameSheet(stringResource(R.string.new_idea_title), stringResource(R.string.new_idea_field), "", stringResource(R.string.new_idea_add),
+            onDismiss = { addingInto = null }, overMap = shown) { book.create(it.trim(), kind = NoteKind.IDEA, folderId = folder?.id) }
     }
     // Add folder on the no-folder hint: the naming sheet, then the folder (as Sort's New folder)
     if (addingFolder) NameSheet(stringResource(R.string.name_new_title), stringResource(R.string.name_field), "", stringResource(R.string.name_create),
@@ -536,7 +553,9 @@ private class BuiltMap(val scene: MapScene, val roles: Map<String, String>, val 
                 // folders black holes and stars, its notes planets, moons, a pulsar and comets, on orbits
                 val universe = if (spaceStyle(main) == null) UniversePlan.of(universeInput(book, edges, linkLength)) else null
                 if (universe != null && universe.bodies.isNotEmpty()) {
-                    val scene = MapScene.universe(universe, galaxyTones(universe, book), sky = skySpace(universe, book, edges))
+                    // a galaxy's folder look re-skins its planets, moons and pulsar, as iOS's (GraphUniverseScene.swift:89-92)
+                    val scene = MapScene.universe(universe, galaxyTones(universe, book), sky = skySpace(universe, book, edges),
+                        looks = GraphStyleChoice.folders(folderRaw))
                     val b = universe.bodies
                     // a body's root is its galaxy (Graph3DView.swift:860); a hidden planet with a shown moon stays
                     val bodies = MapFilterBodies(Array(b.size) { i -> when (b[i].role) {
@@ -861,10 +880,14 @@ private suspend fun <T> builtOffMain(build: () -> T): T =
                 Choice(stringResource(R.string.map_link_length_item, linkLengthSpoken(linkLength)), Icons.Outlined.SwapHoriz, false,
                     Modifier.testTag(MapPanelTags.LOOK_LINK_LENGTH)) { showing = false; tuneLinks() }
             }
-            Choice(theme.legendTitle, Icons.Outlined.Info, false) { showing = false; showLegend() }
+            // not under one Space style: the legend tells the Universe's bodies, which are not on show (GraphNodeStyles.swift:167)
+            if (legendOffered(theme, settings.nodeStyle)) Choice(theme.legendTitle, Icons.Outlined.Info, false) { showing = false; showLegend() }
         }
     }
 }
+
+/** Whether Look offers the theme's legend: everywhere but Space under one style, as iOS's (GraphNodeStyles.swift:167). */
+internal fun legendOffered(theme: GraphTheme, nodeStyle: String): Boolean = theme != GraphTheme.SPACE || spaceStyle(nodeStyle) == null
 
 /**
  * The folders the Filter offers (iOS topFolders, Graph3DView.swift:847-851): the Universe's galaxies
@@ -899,16 +922,30 @@ internal val MapFilterGlyph get() = Icons.Rounded.FilterList
             }
             if (folders.isNotEmpty()) {
                 HorizontalDivider()
-                MenuHeader(stringResource(R.string.map_filter_folder))
-                folders.forEach { (id, name) ->
+                // the name only, as iOS's Text(folder.name) (Graph3DView.swift:834-838)
+                val folderRow: @Composable (Pair<String, String>, () -> Unit) -> Unit = { (id, name), done ->
                     val f = MapFilter.Folder(id)
-                    // the name only, as iOS's Text(folder.name) (Graph3DView.swift:834-838)
-                    Choice(name, null, filter == f, Modifier.testTag(MapPanelTags.filterRow(f))) { choose(f); showing = false }
+                    Choice(name, null, filter == f, Modifier.testTag(MapPanelTags.filterRow(f))) { choose(f); done(); showing = false }
+                }
+                if (folders.size <= FILTER_INLINE_FOLDERS) {
+                    MenuHeader(stringResource(R.string.map_filter_folder))
+                    folders.forEach { folderRow(it) {} }
+                } else Box {
+                    // more than a few: one Folder row opening its own list, as iOS's Folder picker, so the menu stays short
+                    var listing by remember { mutableStateOf(false) }
+                    Choice(stringResource(R.string.map_filter_folder), Icons.Outlined.Folder, filter is MapFilter.Folder,
+                        Modifier.testTag(MapPanelTags.FILTER_FOLDERS)) { listing = true }
+                    DropdownMenu(listing, { listing = false }, containerColor = wardColor(WardToken.background)) {
+                        folders.forEach { folderRow(it) { listing = false } }
+                    }
                 }
             }
         }
     }
 }
+
+/** Up to this many top folders, the Filter lists them in its own menu; past it, behind one Folder row. */
+internal const val FILTER_INLINE_FOLDERS = 6
 
 /** The filter in force, as the tool's value says it. */
 @Composable private fun mapFilterTitle(filter: MapFilter, folders: List<Pair<String, String>>): String = when (filter) {

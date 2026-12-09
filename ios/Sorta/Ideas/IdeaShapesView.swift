@@ -159,7 +159,7 @@ extension IdeasNotice {
     /// covers the foot.
     var fromShapes: Bool {
         switch undo {
-        case .some(.linked), .some(.reshaped): return true
+        case .some(.linked), .some(.unlinked), .some(.reshaped): return true
         case .none: return IdeasWords.shapeNotices.contains(text)
         default: return false
         }

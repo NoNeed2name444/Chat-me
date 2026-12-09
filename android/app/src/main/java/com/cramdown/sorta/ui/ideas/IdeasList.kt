@@ -233,13 +233,22 @@ internal fun LazyListScope.ideasList(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun SwipeRow(lead: Pair<String, () -> Unit>?, trail: Pair<String, () -> Unit>, trailGoes: Boolean = true,
                                   content: @Composable () -> Unit) {
+    // the state keeps its first confirmValueChange, so it reads the row's latest actions: a folder
+    // renamed since the row first showed is the one its swipe asks about
+    val latestLead by rememberUpdatedState(lead)
+    val latestTrail by rememberUpdatedState(trail)
+    val goes by rememberUpdatedState(trailGoes)
+    // one action per swipe, however often the box asks while it settles; a new swipe starts from rest
+    val fired = remember { arrayOfNulls<SwipeToDismissBoxValue>(1) }
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         when (value) {
-            SwipeToDismissBoxValue.EndToStart -> { trail.second(); trailGoes }
-            SwipeToDismissBoxValue.StartToEnd -> { lead?.second?.invoke(); false }
+            SwipeToDismissBoxValue.EndToStart -> { if (fired[0] != value) { fired[0] = value; latestTrail.second() }; goes }
+            SwipeToDismissBoxValue.StartToEnd -> { if (fired[0] != value) { fired[0] = value; latestLead?.second?.invoke() }; false }
             else -> false
         }
     })
+    val direction = state.dismissDirection
+    LaunchedEffect(direction) { if (direction == SwipeToDismissBoxValue.Settled) fired[0] = null }
     SwipeToDismissBox(state, enableDismissFromStartToEnd = lead != null, backgroundContent = {
         val trailing = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
         Row(Modifier.fillMaxSize().padding(horizontal = WardSpace.l.wardDp), verticalAlignment = Alignment.CenterVertically,

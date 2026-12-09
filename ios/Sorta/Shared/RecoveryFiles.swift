@@ -40,20 +40,32 @@ enum RecoveryFiles {
     }
 
     /// A copy of `url` beside it, named for what it is, before anything can
-    /// write over it. Not again when a copy of the same size is already there,
-    /// so a file that stays partly unreadable is not copied every launch.
+    /// write over it. Not again when a copy with the same bytes is already
+    /// there, so a file that stays partly unreadable is not copied every
+    /// launch; nil then, and nil when no copy could be made (keepAside tells
+    /// the two apart).
     @discardableResult
     static func putAside(_ url: URL, as name: String, now: Date = Date()) -> URL? {
+        guard let kept = keepAside(url, as: name, now: now), kept.made else { return nil }
+        return kept.url
+    }
+
+    /// The copy of `url` that is kept aside: one already there with the same
+    /// bytes (made false), else one made now. Nil only when there is none: the
+    /// file could not be read, or the copy failed (a full disk). A different
+    /// file of the same size is copied too: sizes alone said "already kept".
+    static func keepAside(_ url: URL, as name: String, now: Date = Date()) -> (url: URL, made: Bool)? {
         let manager = FileManager.default
         let folder = url.deletingLastPathComponent()
-        let size = (try? manager.attributesOfItem(atPath: url.path))?[.size] as? Int
+        guard let data = try? Data(contentsOf: url) else { return nil }
         let earlier = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
-        if let size, earlier.contains(where: { file in
-            file.hasPrefix(name + "-")
-                && (try? manager.attributesOfItem(atPath: folder.appendingPathComponent(file).path))?[.size] as? Int == size
-        }) { return nil }
+        for file in earlier.sorted() where file.hasPrefix(name + "-") && file.hasSuffix(".json") {
+            let copy = folder.appendingPathComponent(file)
+            if (try? Data(contentsOf: copy)) == data { return (copy, false) }
+        }
         let aside = folder.appendingPathComponent("\(name)-\(Int(now.timeIntervalSince1970)).json")
-        return (try? manager.copyItem(at: url, to: aside)) != nil ? aside : nil
+        guard (try? manager.copyItem(at: url, to: aside)) != nil else { return nil }
+        return (aside, true)
     }
 
     /// A value read if it can be, and nil - not a failure of everything

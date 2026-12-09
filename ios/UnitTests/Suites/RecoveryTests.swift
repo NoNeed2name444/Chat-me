@@ -40,6 +40,27 @@ check("put aside: a copy beside the file", first?.lastPathComponent == "reviews-
       && FileManager.default.contentsEqual(atPath: first?.path ?? "", andPath: file.path))
 check("put aside: not again while the file is unchanged",
       RecoveryFiles.putAside(file, as: "reviews-partly-unreadable", now: Date(timeIntervalSince1970: 2_000)) == nil)
+check("keep aside: the copy already there, not made again",
+      RecoveryFiles.keepAside(file, as: "reviews-partly-unreadable", now: Date(timeIntervalSince1970: 2_000)).map { [$0.url.lastPathComponent, "\($0.made)"] }
+        == ["reviews-partly-unreadable-1000.json", "false"])
+// another file of the very same size is a different file: it gets its own copy
+var other = written
+other[other.count - 2] = other[other.count - 2] == UInt8(ascii: "x") ? UInt8(ascii: "y") : UInt8(ascii: "x")
+try! other.write(to: file)
+let second = RecoveryFiles.putAside(file, as: "reviews-partly-unreadable", now: Date(timeIntervalSince1970: 1_500))
+check("put aside: a different file of the same size is copied too", second?.lastPathComponent == "reviews-partly-unreadable-1500.json"
+      && FileManager.default.contentsEqual(atPath: second?.path ?? "", andPath: file.path), "\(String(describing: second))")
+check("put aside: the first copy is left as it was",
+      FileManager.default.contents(atPath: first?.path ?? "") == written)
+// where the copy would go, a folder: no copy can be made, and keepAside says so
+try! Data("{ another".utf8).write(to: file)
+try! FileManager.default.createDirectory(at: folder.appendingPathComponent("reviews-partly-unreadable-2500.json"), withIntermediateDirectories: true)
+check("keep aside: nil when no copy could be made",
+      RecoveryFiles.keepAside(file, as: "reviews-partly-unreadable", now: Date(timeIntervalSince1970: 2_500)) == nil)
+try! FileManager.default.removeItem(at: folder.appendingPathComponent("reviews-partly-unreadable-2500.json"))
+check("keep aside: a missing file has no copy",
+      RecoveryFiles.keepAside(folder.appendingPathComponent("none.json"), as: "notes-unreadable") == nil)
+try! FileManager.default.removeItem(at: folder.appendingPathComponent("reviews-partly-unreadable-1500.json"))
 try! Data("{}".utf8).write(to: folder.appendingPathComponent("notes-unreadable-3000.json"))
 try! Data("{}".utf8).write(to: folder.appendingPathComponent("unrelated-4000.json"))
 let found = RecoveryFiles.copies(in: [folder]).map(\.lastPathComponent)

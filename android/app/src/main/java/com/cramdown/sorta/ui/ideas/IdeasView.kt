@@ -1,5 +1,7 @@
 package com.cramdown.sorta.ui.ideas
 
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.cramdown.sorta.R
 import com.cramdown.sorta.ideas.IdeaLens
 import com.cramdown.sorta.data.Capsule
+import com.cramdown.sorta.data.IdeaStore
 import com.cramdown.sorta.data.ImportRefusal
 import com.cramdown.sorta.ideas.CapsuleOffer
 import com.cramdown.sorta.data.Note
@@ -75,6 +78,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileInputStream
 import kotlin.math.max
@@ -170,11 +174,15 @@ internal sealed class FolderPrompt {
  * How long the banner keeps a notice (S05h2 repair 3). A notice with Undo stays for
  * SnackbarDuration.Long, or, when the tests ask ([undoStays]), until it is acted on or dismissed,
  * as iOS keeps an Undo notice up when the tests ask (IdeasNoticeHost.stays, IdeasKit.swift:325-337);
- * a new notice still replaces it. A notice without Undo is never kept.
+ * and while a screen reader is on, as iOS does with VoiceOver; a new notice still replaces it. A notice without Undo is never kept.
  */
 internal object IdeasBanner {
-    fun duration(undo: Boolean, undoStays: Boolean): SnackbarDuration =
-        if (undo && undoStays) SnackbarDuration.Indefinite else SnackbarDuration.Long
+    fun duration(undo: Boolean, undoStays: Boolean, screenReader: Boolean = false): SnackbarDuration =
+        if (undo && (undoStays || screenReader)) SnackbarDuration.Indefinite else SnackbarDuration.Long
+
+    /** Whether a screen reader is on (TalkBack explores by touch): then a notice with Undo stays, as iOS's does with VoiceOver. */
+    fun screenReader(context: Context): Boolean =
+        context.getSystemService(AccessibilityManager::class.java)?.let { it.isEnabled && it.isTouchExplorationEnabled } == true
 
     /** Whether a launch that asks for Undo notices to stay is heeded: only in a debuggable build, so a release build ignores it. */
     fun undoStays(asked: Boolean, debuggable: Boolean): Boolean = asked && debuggable
@@ -223,7 +231,7 @@ internal object IdeasBanner {
         scope.launch {
             banner.currentSnackbarData?.dismiss()
             val label = if (undo != null) res.getString(R.string.undo_action) else action
-            val result = banner.showSnackbar(message, actionLabel = label, duration = IdeasBanner.duration(undo != null, undoStays))
+            val result = banner.showSnackbar(message, actionLabel = label, duration = IdeasBanner.duration(undo != null, undoStays, IdeasBanner.screenReader(context)))
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
         }
     }
@@ -282,13 +290,16 @@ internal object IdeasBanner {
             }
         })
 
-    /** captureIdea: the words trimmed, nothing for an empty field, into the open folder; the field stays ready. */
-    fun captureIdea(): Note? {
+    /**
+     * captureIdea: the words trimmed, nothing for an empty field, into the open folder. [ready]: the field
+     * stays ready (Return); Sort it lets go of it instead, so the keyboard goes under the chooser, as on iOS.
+     */
+    fun captureIdea(ready: Boolean = true): Note? {
         val text = draft.trim()
         if (text.isEmpty()) return null
         val note = model.book.create(text, folderId = folderId)
         draft = ""
-        runCatching { capture.requestFocus() }
+        if (ready) runCatching { capture.requestFocus() } else focus.clearFocus()
         return note
     }
 
@@ -310,7 +321,9 @@ internal object IdeasBanner {
             val snapshot = model.book.let { IdeaBook(it.notes, it.folders) }
             val shot = CompletableDeferred<Capsule.Picture?>()
             shooting = snapshot to shot
-            val picture = try { shot.await() } finally { shooting = null }
+            // a board that never draws (off screen, its window gone) leaves the page without its picture
+            // rather than the save waiting for ever
+            val picture = try { withTimeoutOrNull(CAPSULE_SHOT_WAIT_MS) { shot.await() } } finally { shooting = null }
             val html = withContext(Dispatchers.Default) { capsuleHtml(snapshot, picture, now) }
             val saved = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(html.toByteArray(Charsets.UTF_8)) } != null }
@@ -347,7 +360,11 @@ internal object IdeasBanner {
     LaunchedEffect(model.notice) {
         val notice = model.notice ?: return@LaunchedEffect
         model.notice = null
-        say(res.getString(if (notice == IdeasNotice.UNREADABLE) R.string.store_unreadable else R.string.store_save_failed),
+        say(res.getString(when (notice) {
+            IdeasNotice.UNREADABLE -> R.string.store_unreadable
+            IdeasNotice.UNREADABLE_HELD -> R.string.store_unreadable_held
+            else -> R.string.store_save_failed
+        }),
             action = res.getString(R.string.store_notice_close))
     }
     // the folder being browsed was deleted: back to the top
@@ -447,10 +464,10 @@ internal object IdeasBanner {
                 } else SortPage(
                     book = book, version = model.version, folderId = folderId, draft = draft, onDraft = { draft = it }, capture = capture, bottom = bottom,
                     onCapture = { captureIdea() },
-                    onSortIt = { captureIdea()?.let { choosing = it.id } },
+                    onSortIt = { captureIdea(ready = false)?.let { choosing = it.id } },
                     setFolder = { folderId = it }, open = { editing = it }, choose = { choosing = it }, delete = ::deleteIdea,
                     name = { naming = it }, deleteFolder = { deletingFolder = it },
-                    onImport = { picker.launch(arrayOf("application/json")) },
+                    onImport = { picker.launch(IdeaStore.IMPORT_TYPES) },
                     extras = SortExtras(
                         offer = offer, openOffer = { id -> IdeasSession.offerDone = true; resuming = true; editing = id },
                         dismissOffer = { IdeasSession.offerDone = true },
@@ -610,7 +627,7 @@ internal class SortExtras(
             ImportRefusal.NEWER_CAPSULE -> R.string.capsule_refused_newer
         })
         ImportOutcome.NotSaved -> stringResource(R.string.import_refused_title) to
-            stringResource(if (unreadable) R.string.store_unreadable else R.string.store_save_failed)
+            stringResource(if (unreadable) R.string.store_unreadable_held else R.string.store_save_failed)
     }
     AlertDialog(onDismissRequest = onDone, containerColor = wardColor(WardToken.background),
         title = { Text(title, color = wardColor(WardToken.ink)) },
@@ -705,8 +722,9 @@ internal class SortExtras(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     @Composable fun Field(modifier: Modifier) {
-        // at the accessibility sizes the words wrap; Return still saves (a typed line break is taken as it)
-        val change: (String) -> Unit = { text -> if (ax && '\n' in text) { onDraft(text.replace("\n", "")); onDone() } else onDraft(text) }
+        // at the accessibility sizes the words wrap; Return still saves (a typed line break is taken as it, and
+        // a pasted one becomes a space, as iOS's well)
+        val change: (String) -> Unit = { text -> if (ax && '\n' in text) { onDraft(text.replace('\n', ' ')); onDone() } else onDraft(text) }
         BasicTextField(draft, change, modifier.focusRequester(focus).semantics { testTag = IdeasTags.FIELD; contentDescription = placeholder },
             // two lines at most where it wraps: past them a long draft scrolls in the field, so Sort it
             // under the well stays above the keyboard (as on iOS, 080365f)
@@ -782,3 +800,6 @@ internal class SortExtras(
         }
     }
 }
+
+/** How long a capsule's save waits for the board's picture (CapsuleBoardShot) before saving the page without it. */
+internal const val CAPSULE_SHOT_WAIT_MS = 10_000L

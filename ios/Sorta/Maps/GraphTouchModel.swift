@@ -346,9 +346,12 @@ nonisolated enum GraphPeek {
     /// The first-run card's three lines (merged into each theme's card).
     static let coachLines: [String] = ["Tap to preview", "Tap again or Open to read", "Hold to move or for options"]
 
-    /// VoiceOver's custom actions on a body.
-    static func actions(folder: Bool) -> [String] {
-        folder ? ["Open folder", "Fly in", "Delete"]
+    /// VoiceOver's custom actions on a body: what its held options offer
+    /// (menu), so a VoiceOver user reaches Rename and Add idea here without
+    /// a hold; the home (star or cell) is never renamed or deleted.
+    static func actions(folder: Bool, home: Bool = false) -> [String] {
+        if home { return ["Open folder", "Fly in", "Add idea here"] }
+        return folder ? ["Open folder", "Fly in", "Rename", "Add idea here", "Delete"]
             : ["Open", "Show links", "Split\u{2026}", "Join with\u{2026}", "Collide with\u{2026}", "Delete"]
     }
 

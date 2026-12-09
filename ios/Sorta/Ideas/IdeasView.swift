@@ -169,6 +169,10 @@ struct IdeasView: View {
             Text(outcome.message)
         }
         .onAppear(perform: tellReadProblem)
+        // a save that didn't land, said as Android says it (store_save_failed)
+        .onChange(of: notes.saveFailures) { _, _ in
+            filing.notice = IdeasNotice(text: IdeasWords.saveFailed, undo: nil)
+        }
         // S06a: the tide is asked for once a launch; the deck follows To sort
         .onAppear { filing.startTide(notes: notes) }
         .onChange(of: notes.contents(of: nil).map(\.id), initial: true) { _, ids in filing.deck.sync(ids) }
@@ -374,7 +378,13 @@ struct IdeasView: View {
     private func tellReadProblem() {
         guard !toldReadProblem, let problem = notes.readProblem else { return }
         toldReadProblem = true
-        let text: String = problem == .unreadable ? IdeasWords.storeUnreadable : IdeasWords.storePartlyUnreadable
+        // no copy could be put aside: nothing is written over the file, so new changes don't save yet
+        let text: String = switch (problem, notes.savesHeld) {
+        case (.unreadable, false): IdeasWords.storeUnreadable
+        case (.unreadable, true): IdeasWords.storeUnreadableHeld
+        case (.partlyUnreadable, false): IdeasWords.storePartlyUnreadable
+        case (.partlyUnreadable, true): IdeasWords.storePartlyUnreadableHeld
+        }
         filing.notice = IdeasNotice(text: text, undo: nil)
     }
 
