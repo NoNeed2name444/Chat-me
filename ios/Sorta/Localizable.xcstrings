@@ -2348,7 +2348,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Some saved ideas didn't open. They're kept safe on this device, so new changes won't save for now."
+            "value" : "Some saved ideas didn't open. They're safe on this device, but new changes won't save for now."
           }
         }
       }
@@ -2384,7 +2384,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your saved ideas didn't open. They're kept safe on this device, so new changes won't save for now."
+            "value" : "Your saved ideas didn't open. They're safe on this device, but new changes won't save for now."
           }
         }
       }

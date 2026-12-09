@@ -112,7 +112,7 @@
     <string name="look_chip_spoken">Theme, %1$s</string>
     <string name="look_chip_hint">change how the map looks</string>
     <!-- In place of the map on a phone without OpenGL ES 3: the menu at the top is the look chip's, where 2D is chosen -->
-    <string name="map_no_3d">This device can’t draw the 3D map. Choose 2D from the menu at the top.</string>
+    <string name="map_no_3d">This device can’t draw the 3D map. Choose 2D from the theme menu at the top.</string>
     <!-- The map's "To sort n" chip: what a tap does (its label is the title's spoken words) -->
     <string name="map_list_hint">open the list</string>
     <!-- Map mode with no ideas yet: its title and line, drafts for ux-writing -->
@@ -219,7 +219,7 @@
 
     <!-- The store's notices, once each, in the banner -->
     <string name="store_unreadable">Your saved ideas didn\'t open. A copy is kept safe on this device, and new ideas still save.</string>
-    <string name="store_unreadable_held">Your saved ideas didn\'t open. They\'re kept safe on this device, so new changes won\'t save for now.</string>
+    <string name="store_unreadable_held">Your saved ideas didn\'t open. They\'re safe on this device, but new changes won\'t save for now.</string>
     <string name="store_notice_close">Close</string>
     <string name="store_save_failed">That change didn\'t save. Try again.</string>
 

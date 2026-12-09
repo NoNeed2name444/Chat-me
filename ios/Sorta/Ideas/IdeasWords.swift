@@ -130,11 +130,11 @@ enum IdeasWords {
     }
     static var storeUnreadableHeld: String {
         String(localized: "store.unreadableHeld",
-               defaultValue: "Your saved ideas didn't open. They're kept safe on this device, so new changes won't save for now.")
+               defaultValue: "Your saved ideas didn't open. They're safe on this device, but new changes won't save for now.")
     }
     static var storePartlyUnreadableHeld: String {
         String(localized: "store.partlyUnreadableHeld",
-               defaultValue: "Some saved ideas didn't open. They're kept safe on this device, so new changes won't save for now.")
+               defaultValue: "Some saved ideas didn't open. They're safe on this device, but new changes won't save for now.")
     }
     static var saveFailed: String {
         String(localized: "store.saveFailed", defaultValue: "That change didn't save. Try again.")
