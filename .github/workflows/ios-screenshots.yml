@@ -1,0 +1,75 @@
+name: iPhone build and screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      visual_suite:
+        description: Capture the current launch, library, and study screens
+        type: boolean
+        default: false
+      walkthrough:
+        description: Exercise the complete live walkthrough in both appearances
+        type: boolean
+        default: false
+  push:
+    branches: ['stethoscore-*']
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    env:
+      STUDY_API_BASE_URL: ${{ vars.STUDY_API_BASE_URL }}
+      STUDY_CLASSIC_PREVIEW: ${{ inputs.walkthrough && 'tour' || inputs.visual_suite && 'changes' || github.event_name == 'push' && 'changes' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pick the newest Xcode and iPhone simulator on this runner
+        run: |
+          ls -d /Applications/Xcode*.app; xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(sorted(r,key=lambda x:[int(n) for n in x["version"].split(".")])[-1]["identifier"])')
+          device=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; d=[x["identifier"] for x in json.load(sys.stdin)["devicetypes"] if x["name"].startswith("iPhone 17")]; print(d[0])')
+          echo "STUDY_IOS_SDK_VERSION=$sdk" >> "$GITHUB_ENV"
+          echo "STUDY_SIM_RUNTIME=$runtime" >> "$GITHUB_ENV"
+          echo "STUDY_SIM_DEVICE=$device" >> "$GITHUB_ENV"
+          echo "Using $xcode, SDK $sdk, $runtime, $device"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the provider request and server responses
+        run: npm --prefix Server test
+      - name: Verify the offline study and accuracy rules
+        run: ci/test-study-core.sh
+      - name: Round-trip native Anki packages
+        run: ci/test-library-portability.sh
+      - name: Build, exercise the app and capture both appearances
+        id: simulator
+        run: ci/ios-screenshots.sh "$RUNNER_TEMP/stethoscore-output"
+      - name: Upload screenshots and simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: stethoscore-iphone
+          path: ${{ runner.temp }}/stethoscore-output/
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload the compiled simulator build if verification fails
+        if: failure() && steps.simulator.outputs.build_created == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stethoscore-simulator
+          path: ${{ runner.temp }}/stethoscore-output/Stethoscore-simulator.zip
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload Xcode diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-diagnostics
+          path: ${{ runner.temp }}/stethoscore-diagnostics/
