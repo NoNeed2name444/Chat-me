@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - name: Pick the newest Xcode and iPhone simulator on this runner
         run: |
-          xcode=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)
+          ls -d /Applications/Xcode*.app; xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
           export DEVELOPER_DIR="$xcode/Contents/Developer"
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
